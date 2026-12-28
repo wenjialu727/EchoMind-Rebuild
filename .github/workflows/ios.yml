@@ -1,0 +1,49 @@
+name: EchoMind simulator evidence
+"on":
+  workflow_dispatch:
+    inputs:
+      approved:
+        description: "I checked Actions usage, spending limits and storage for this run"
+        type: boolean
+        default: false
+        required: true
+      layout:
+        description: "One simulator per run"
+        type: choice
+        options: [regular, compact]
+        default: regular
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: echomind-simulator
+  cancel-in-progress: true
+jobs:
+  simulator:
+    if: github.ref == 'refs/heads/main' && inputs.approved == true
+    timeout-minutes: 25
+    runs-on: macos-26
+    env:
+      LAYOUT: ${{ inputs.layout }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build, test and record synthetic samples
+        run: bash Tools/ios.sh
+      - name: Save allowlisted simulator evidence
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: simulator-${{ inputs.layout }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 2
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            artifacts/ios/evidence/revision.txt
+            artifacts/ios/evidence/status.txt
+            artifacts/ios/evidence/summary.json
+            artifacts/ios/evidence/tests.json
+            artifacts/ios/evidence/screens/*.png
+            artifacts/ios/evidence/navigation.mov
+            artifacts/ios/evidence/SHA256SUMS.txt

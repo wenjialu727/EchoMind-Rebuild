@@ -1,0 +1,20 @@
+* text=auto
+*.md text eol=lf
+*.csv text eol=lf
+*.sha256 text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+*.swift text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.xcconfig text eol=lf
+*.pbxproj text eol=lf
+Package.resolved text eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.m4a binary
+*.jpg binary
+Resources/*.txt text eol=lf
+preflight/licenses/** -text -whitespace

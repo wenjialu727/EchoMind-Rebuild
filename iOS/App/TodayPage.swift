@@ -1,0 +1,172 @@
+import SwiftUI
+
+struct TodayPage: View {
+    @ScaledMetric(relativeTo: .title2) private var wordmark: CGFloat = 26
+    @State private var settings = false
+    let openLibrary: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(spacing: 8) {
+                    Image(systemName: "book.fill")
+                        .foregroundStyle(Theme.onBlue)
+                        .frame(width: 34, height: 34)
+                        .background(Theme.blue, in: RoundedRectangle(cornerRadius: 11))
+                        .accessibilityHidden(true)
+                    Text("EchoMind")
+                        .font(.system(size: wordmark, weight: .bold, design: .serif))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    Button { settings = true } label: {
+                        Image(systemName: "gearshape")
+                            .font(.title2)
+                            .frame(width: Theme.tap, height: Theme.tap)
+                            .background(Theme.surface, in: Circle())
+                    }
+                    .accessibilityLabel("设置")
+                    .accessibilityIdentifier("settings.open")
+                }
+                Text("开始学习").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                ReadingCard()
+                Text("今日复习").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("从第一个词义开始").font(.headline)
+                    Button("去材料", action: openLibrary)
+                        .font(.headline)
+                        .frame(minHeight: Theme.tap)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(18)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+        }
+        .paperPage()
+        .toolbar(.hidden, for: .navigationBar)
+        .fullScreenCover(isPresented: $settings) { SettingsPage() }
+    }
+}
+
+struct ReadingCard: View {
+    @State private var reading = false
+
+    var body: some View {
+        Button { reading = true } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                ZStack(alignment: .bottomLeading) {
+                    Landscape().frame(height: 112)
+                    Label("阅读体验", systemImage: "book")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Theme.surface, in: Capsule())
+                        .padding(12)
+                }
+                HStack {
+                    Text("河岸与银行").font(.title3.bold())
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.blue)
+                }
+                .padding(.horizontal, 18)
+                Text("We sat on the bank of the river.")
+                    .font(.system(.body, design: .serif))
+                    .foregroundStyle(Theme.secondary).multilineTextAlignment(.leading)
+                    .padding(.horizontal, 18).padding(.bottom, 18)
+            }
+            .foregroundStyle(Theme.ink)
+            .background(Theme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.corner))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("阅读体验，河岸与银行")
+        .accessibilityIdentifier("sample.read")
+        .fullScreenCover(isPresented: $reading) { SamplePage() }
+    }
+}
+
+private struct Landscape: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            let rect = CGRect(origin: .zero, size: size)
+            context.fill(Path(rect), with: .linearGradient(
+                Gradient(colors: [Color(red: 0.61, green: 0.8, blue: 1), Color.white]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
+            context.fill(Path(ellipseIn: CGRect(x: w * 0.68, y: 15, width: 37, height: 37)),
+                         with: .color(Color(red: 1, green: 0.92, blue: 0.73)))
+            for i in 0..<3 {
+                let y = h * (0.34 + CGFloat(i) * 0.18)
+                var hill = Path()
+                hill.move(to: CGPoint(x: 0, y: y))
+                hill.addCurve(to: CGPoint(x: w, y: y - 8),
+                              control1: CGPoint(x: w * 0.38, y: y - 42),
+                              control2: CGPoint(x: w * 0.52, y: y + 83))
+                hill.addLine(to: CGPoint(x: w, y: h))
+                hill.addLine(to: CGPoint(x: 0, y: h))
+                hill.closeSubpath()
+                context.fill(hill, with: .color(Color(red: 0.10, green: 0.37, blue: 0.72)
+                    .opacity(0.28 + Double(i) * 0.16)))
+            }
+        }.accessibilityHidden(true)
+    }
+}
+
+private struct SamplePage: View {
+    @Environment(\.dismiss) private var dismiss
+    private let sample = ReadingSample.load()
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let sample {
+                    VStack(alignment: .leading, spacing: 22) {
+                        ForEach(sample.lines, id: \.self) { line in
+                            Text(line).font(.system(.title3, design: .serif)).lineSpacing(7)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                } else {
+                    Text("体验正文暂不可用").padding()
+                }
+            }
+            .paperPage()
+            .navigationTitle("河岸与银行")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }.accessibilityIdentifier("sample.close")
+                }
+            }
+        }
+    }
+}
+
+private struct SettingsPage: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("关于与许可") {
+                    ForEach(LicenseFile.allCases, id: \.rawValue) { file in
+                        NavigationLink(file.title) {
+                            ScrollView {
+                                Text(verbatim: file.content ?? "许可文件暂不可用")
+                                    .textSelection(.enabled).padding()
+                            }
+                            .paperPage().navigationTitle(file.title)
+                        }
+                    }
+                }
+                .listRowBackground(Theme.surface)
+            }
+            .scrollContentBackground(.hidden)
+            .paperPage()
+            .navigationTitle("设置")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }.accessibilityIdentifier("settings.close")
+                }
+            }
+        }
+    }
+}

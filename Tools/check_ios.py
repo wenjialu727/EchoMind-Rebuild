@@ -1,0 +1,89 @@
+"""Offline structural tests. Only Xcode can verify Apple SDK compilation and XCTest."""
+from pathlib import Path
+import json
+import unittest
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+IOS = ROOT / "iOS"
+
+
+def spec():
+    return yaml.safe_load((IOS / "project.yml").read_text(encoding="utf-8"))
+
+
+class BuildContract(unittest.TestCase):
+    def test_core_reuse(self):
+        for file in (ROOT / "CoreTests").glob("*.swift"):
+            self.assertIn("@testable import EchoMind", file.read_text(encoding="utf-8"), file.name)
+
+    def test_resource_isolation(self):
+        source = (ROOT / "CoreTests/FixtureTests.swift").read_text(encoding="utf-8")
+        self.assertIn("Bundle(for:", source)
+
+    def test_targets_and_inputs(self):
+        project = spec()
+        targets = project["targets"]
+        self.assertEqual(set(targets), {"EchoMind", "EchoTests", "EchoUITests"})
+        self.assertEqual(project["options"]["deploymentTarget"]["iOS"], "17.0")
+        self.assertEqual(project["settings"]["base"]["SWIFT_VERSION"], "6.0")
+        self.assertEqual(set(project["schemes"]["EchoMind"]["test"]["targets"]),
+                         {"EchoTests", "EchoUITests"})
+        for name, target in targets.items():
+            for source in target["sources"]:
+                path = source if isinstance(source, str) else source["path"]
+                self.assertTrue((IOS / path).exists(), path)
+            if name != "EchoMind":
+                self.assertIn({"target": "EchoMind"}, target["dependencies"])
+        self.assertIn("../Core", targets["EchoMind"]["sources"])
+        self.assertIn("../CoreTests", targets["EchoTests"]["sources"])
+        self.assertNotIn("Fixtures", str(targets["EchoMind"]["sources"]))
+
+    def test_lock(self):
+        lock = IOS / "EchoMind.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+        pins = json.loads(lock.read_text())["pins"]
+        self.assertEqual(len(pins), 1)
+        pin = pins[0]
+        self.assertEqual(pin["location"], spec()["packages"]["GRDB"]["url"])
+        self.assertEqual(pin["state"]["version"], spec()["packages"]["GRDB"]["exactVersion"])
+        self.assertEqual(pin["state"]["revision"], "ba709ef3c4976c5bde0eea7e997d6a7e31ac1c8d")
+
+    def test_native_inputs(self):
+        lines = (ROOT / "Resources/D114.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([line.index("bank") for line in lines], [14, 21])
+        self.assertEqual(len(list((ROOT / "preflight/licenses").glob("WordNet*.txt"))), 1)
+        self.assertIn("@main", (IOS / "App/EchoMindApp.swift").read_text(encoding="utf-8"))
+        for file in (ROOT / "CoreTests").glob("*.swift"):
+            self.assertIn("@testable import EchoMind", file.read_text(encoding="utf-8"))
+
+    def test_manual_ci(self):
+        raw = (ROOT / ".github/workflows/ios.yml").read_text(encoding="utf-8")
+        job = yaml.safe_load(raw)
+        self.assertEqual(list(job["on"]), ["workflow_dispatch"])
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        self.assertNotIn("secrets.", raw)
+        self.assertEqual(len(job["jobs"]), 1)
+        self.assertLessEqual(job["jobs"]["simulator"]["timeout-minutes"], 25)
+        for step in job["jobs"]["simulator"]["steps"]:
+            if "uses" in step:
+                self.assertRegex(step["uses"], r"^actions/(checkout|upload-artifact)@[a-f0-9]{40}$")
+        self.assertIn("refs/heads/main", raw)
+        self.assertFalse(job["on"]["workflow_dispatch"]["inputs"]["approved"]["default"])
+        self.assertIn("inputs.approved == true", job["jobs"]["simulator"]["if"])
+        self.assertNotIn("strategy", job["jobs"]["simulator"])
+        self.assertEqual(job["jobs"]["simulator"]["runs-on"], "macos-26")
+        for tool in ("verify_evidence.py", "select_simulator.py", "VerifyMovie.swift"):
+            self.assertTrue((ROOT / "Tools" / tool).is_file(), tool)
+        self.assertIn("retention-days: 2", raw)
+
+    def test_evidence_steps(self):
+        script = (ROOT / "Tools/ios.sh").read_text(encoding="utf-8")
+        for token in ("build-for-testing", "test-without-building", "recordVideo", "export attachments",
+                      "-onlyUsePackageVersionsFromResolvedFile", "shasum -a 256", "bootstatus"):
+            self.assertIn(token, script)
+        self.assertNotIn("DEEPSEEK_API_KEY", script)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

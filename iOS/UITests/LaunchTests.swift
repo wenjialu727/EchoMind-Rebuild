@@ -1,0 +1,42 @@
+import XCTest
+
+final class LaunchTests: XCTestCase {
+    @MainActor
+    func testFourTabsAndReturn() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let bar = app.tabBars.firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 12))
+        XCTAssertEqual(bar.buttons.count, 4)
+
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        XCTAssertTrue(bar.buttons["今天"].isSelected)
+        capture("01-today")
+        app.buttons["settings.open"].tap()
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+        capture("02-settings")
+        app.buttons["settings.close"].tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        for (title, file) in [("材料","03-library"), ("生词","04-words"), ("复习","05-review")] {
+            bar.buttons[title].tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+            XCTAssertTrue(bar.buttons[title].isSelected)
+            capture(file)
+        }
+        bar.buttons["今天"].tap()
+        app.buttons["sample.read"].tap()
+        XCTAssertTrue(app.staticTexts["We sat on the bank of the river."].waitForExistence(timeout: 5))
+        capture("06-reading")
+        app.buttons["sample.close"].tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        XCTAssertTrue(bar.buttons["今天"].isSelected)
+    }
+}

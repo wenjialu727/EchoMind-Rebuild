@@ -1,0 +1,55 @@
+import unittest
+from pathlib import Path
+import tempfile
+import json
+from verify_evidence import collect_screens
+from verify_evidence import check_results
+
+
+class EvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.summary = {"result": "Passed", "passedTests": 31, "failedTests": 0, "skippedTests": 0}
+        names = [f"testW{i:02d}Rule()" for i in range(1, 17)]
+        names += ["testFourTabsAndReturn()", "testBundleResourcesAndCore()", "testTabOrderAndReviewProjection()"]
+        names += [f"testExtra{i}()" for i in range(12)]
+        self.cases = [{"name": n, "nodeType": "Test Case", "result": "Passed"} for n in names]
+        self.tree = {"testNodes": [{"children": self.cases}]}
+
+    def test_complete(self):
+        check_results(self.summary, self.tree)
+
+    def test_false_green(self):
+        for field, value in [("result","Failed"), ("passedTests",0), ("skippedTests",1)]:
+            with self.assertRaises(ValueError):
+                check_results(dict(self.summary, **{field: value}), self.tree)
+
+    def test_missing_or_duplicate(self):
+        self.cases[1] = self.cases[0]
+        with self.assertRaises(ValueError):
+            check_results(self.summary, self.tree)
+
+    def test_named_captures(self):
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root)
+            manifest = []
+            labels = ["01-today","02-settings","03-library","04-words","05-review","06-reading"]
+            for i, label in enumerate(labels):
+                name = f"{i}.png"
+                (base / name).write_bytes(b"\x89PNG\r\n\x1a\n")
+                manifest.append(dict(exportedFileName=name, suggestedHumanReadableName=label))
+            path = base / "manifest.json"
+            path.write_text(json.dumps(manifest))
+            collect_screens(base, base / "out")
+            self.assertEqual(len(list((base / "out").glob("*.png"))), 6)
+            path.write_text(json.dumps(manifest[:-1]))
+            with self.assertRaises(ValueError):
+                collect_screens(base, base / "out")
+
+    def test_failed_case(self):
+        self.cases[-1]["result"] = "Failed"
+        with self.assertRaises(ValueError):
+            check_results(self.summary, self.tree)
+
+
+if __name__ == "__main__":
+    unittest.main()
