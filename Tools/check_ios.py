@@ -81,6 +81,18 @@ class BuildContract(unittest.TestCase):
             self.assertTrue((ROOT / "Tools" / tool).is_file(), tool)
         self.assertIn("retention-days: 2", raw)
 
+    def test_release_is_independent_of_boot(self):
+        job = yaml.safe_load((ROOT / ".github/workflows/ios.yml").read_text(encoding="utf-8"))
+        steps = [s.get("run") for s in job["jobs"]["simulator"]["steps"]]
+        self.assertIn("bash Tools/ios.sh test", steps)
+        self.assertIn("bash Tools/ios.sh release", steps)
+        self.assertIn("generic/platform=iOS Simulator", (ROOT / "Tools/ios.sh").read_text())
+
+    def test_inactive_tab_icons(self):
+        tabs = (IOS / "App/EchoMindApp.swift").read_text(encoding="utf-8")
+        self.assertIn(".environment(\\.symbolVariants, .none)", tabs)
+        self.assertIn('section.symbol + ".fill"', tabs)
+
     def test_evidence_steps(self):
         script = (ROOT / "Tools/ios.sh").read_text(encoding="utf-8")
         for token in ("build-for-testing", "test-without-building", "recordVideo", "export attachments",

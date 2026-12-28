@@ -60,8 +60,8 @@ private struct RootTabs: View {
                     }
                 }
                 .tabItem {
-                    Label(section.title, systemImage: section.symbol)
-                        .symbolVariant(selected == section ? .fill : .none)
+                    Label(section.title, systemImage: selected == section ? section.symbol + ".fill" : section.symbol)
+                        .environment(\.symbolVariants, .none)
                 }
                 .tag(section)
             }

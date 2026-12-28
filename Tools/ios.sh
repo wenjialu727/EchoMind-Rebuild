@@ -7,7 +7,12 @@ case "$layout" in regular|compact) ;; *) exit 2 ;; esac
 out="$PWD/artifacts/ios"
 ev="$out/evidence"
 mkdir -p "$out"
-mkdir "$ev" || { echo "Use a fresh checkout to avoid stale evidence"; exit 2; }
+mode=${1:-all}
+case "$mode" in
+  release) test -f "$ev/summary.json" && test -f "$out/expected.lock" || exit 2 ;;
+  test|all) mkdir "$ev" || { echo "Use a fresh checkout to avoid stale evidence"; exit 2; } ;;
+  *) exit 2 ;;
+esac
 result="$out/Tests.xcresult"
 udid=""
 recorder=""
@@ -41,6 +46,8 @@ finish() {
   exit "$rc"
 }
 trap finish EXIT
+lock=iOS/EchoMind.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+if [[ "$mode" != release ]]; then
 {
   if [[ -n "${GITHUB_SHA:-}" ]]; then
     [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
@@ -60,7 +67,7 @@ trap finish EXIT
 } | tee "$ev/revision.txt"
 
 phase=generate
-lock=iOS/EchoMind.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+echo "Preparing XcodeGen and starting a disposable simulator"
 cp "$lock" "$out/expected.lock"
 curl -fsSL --max-time 90 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$out/xcodegen.zip"
 echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $out/xcodegen.zip" | shasum -a 256 -c -
@@ -76,10 +83,10 @@ read -r device runtime < "$out/device.txt"
 cat "$out/device.txt" | tee -a "$ev/revision.txt"
 udid=$(xcrun simctl create EchoMind-CI "$device" "$runtime")
 xcrun simctl boot "$udid"
-xcrun simctl bootstatus "$udid" -b
+# Boot concurrently with the Debug compilation.
 appearance=light
 if [[ "$layout" == compact ]]; then appearance=dark; fi
-xcrun simctl ui "$udid" appearance "$appearance"
+echo "Boot requested: $appearance"
 
 python3 Tools/test_evidence.py
 python3 Tools/test_simulator.py
@@ -89,6 +96,9 @@ args=(-project iOS/EchoMind.xcodeproj -scheme EchoMind -destination "platform=iO
 phase=compile
 xcodebuild build-for-testing "${args[@]}" -configuration Debug | tee "$out/compile.log"
 phase=test
+xcrun simctl bootstatus "$udid" -b
+xcrun simctl ui "$udid" appearance "$appearance"
+xcrun simctl status_bar "$udid" override --time '9:41' --batteryState charged --batteryLevel 100 || true
 xcrun simctl io "$udid" recordVideo --codec=h264 "$ev/navigation.mov" > "$out/video.log" 2>&1 &
 recorder=$!
 test_rc=0
@@ -102,8 +112,14 @@ if [[ "$test_rc" != 0 ]]; then exit "$test_rc"; fi
 phase=evidence
 python3 Tools/verify_evidence.py "$ev" "$out/captures"
 xcrun swift Tools/VerifyMovie.swift "$ev/navigation.mov" | tee -a "$ev/revision.txt"
+phase=test-complete
+if [[ "$mode" == test ]]; then exit 0; fi
+fi
 phase=release
-xcodebuild build "${args[@]}" -configuration Release | tee "$out/release.log"
+xcodebuild build -project iOS/EchoMind.xcodeproj -scheme EchoMind -configuration Release \
+  -destination "generic/platform=iOS Simulator" -derivedDataPath "$out/DerivedData" \
+  -onlyUsePackageVersionsFromResolvedFile EM_ENV=test CODE_SIGNING_ALLOWED=NO \
+  ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES | tee "$out/release.log"
 python3 - "$lock" "$out/expected.lock" <<'PY'
 import json, sys
 from pathlib import Path

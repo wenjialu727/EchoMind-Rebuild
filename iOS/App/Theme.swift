@@ -50,6 +50,7 @@ struct EmptyPage: View {
                 Text(title).font(.title2.bold())
                 Text(detail).foregroundStyle(Theme.secondary)
                 Button(action, action: perform)
+                    .foregroundStyle(Theme.blue)
                     .frame(minHeight: Theme.tap).font(.headline)
             }
             .multilineTextAlignment(.center)
