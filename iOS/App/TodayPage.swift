@@ -9,7 +9,7 @@ struct TodayPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 8) {
-                    Image(systemName: "book.fill")
+                    Image(systemName: "waveform")
                         .foregroundStyle(Theme.onBlue)
                         .frame(width: 34, height: 34)
                         .background(Theme.blue, in: RoundedRectangle(cornerRadius: 11))
@@ -27,14 +27,41 @@ struct TodayPage: View {
                     .accessibilityLabel("设置")
                     .accessibilityIdentifier("settings.open")
                 }
-                Text("开始学习").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                HStack {
+                    Text("继续学习").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button(action: openLibrary) {
+                        HStack(spacing: 4) {
+                            Text("全部")
+                            Image(systemName: "chevron.right")
+                        }.font(.subheadline).frame(minWidth: 52, minHeight: Theme.tap)
+                    }
+                    .foregroundStyle(Theme.blue)
+                }
                 ReadingCard()
                 Text("今日复习").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("从第一个词义开始").font(.headline)
-                    Button("去材料", action: openLibrary)
-                        .font(.headline)
-                        .frame(minHeight: Theme.tap)
+                    HStack(spacing: 12) {
+                        Image(systemName: "bookmark")
+                            .font(.title3).foregroundStyle(Theme.blue)
+                            .frame(width: 42, height: 42)
+                            .background(Theme.selection, in: RoundedRectangle(cornerRadius: 12))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("从第一个词义开始").font(.headline)
+                            Text("收藏后，就能结合原句复习。").font(.subheadline)
+                                .foregroundStyle(Theme.secondary)
+                        }
+                    }
+                    Button(action: openLibrary) {
+                        Text("去材料")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .foregroundStyle(Theme.onBlue)
+                            .background(Theme.blue, in: RoundedRectangle(cornerRadius: 15))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("today.library")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(18)
@@ -63,7 +90,7 @@ struct ReadingCard: View {
                         .padding(12)
                 }
                 HStack {
-                    Text("河岸与银行").font(.title3.bold())
+                    Text("河边的一天").font(.title3.bold())
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(Theme.blue)
                 }
@@ -78,7 +105,7 @@ struct ReadingCard: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.corner))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("阅读体验，河岸与银行")
+        .accessibilityLabel("阅读体验，河边的一天")
         .accessibilityIdentifier("sample.read")
         .fullScreenCover(isPresented: $reading) { SamplePage() }
     }
@@ -130,7 +157,7 @@ private struct SamplePage: View {
                 }
             }
             .paperPage()
-            .navigationTitle("河岸与银行")
+            .navigationTitle("河边的一天")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }.accessibilityIdentifier("sample.close")

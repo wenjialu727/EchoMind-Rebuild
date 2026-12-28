@@ -7,6 +7,12 @@ name: EchoMind simulator evidence
         type: boolean
         default: false
         required: true
+      host:
+        description: "Standard macOS image (one job only)"
+        type: choice
+        options: [macos-26, macos-26-intel, macos-15]
+        default: macos-26
+        required: true
       layout:
         description: "One simulator per run"
         type: choice
@@ -22,7 +28,7 @@ jobs:
   simulator:
     if: github.ref == 'refs/heads/main' && inputs.approved == true
     timeout-minutes: 25
-    runs-on: macos-26
+    runs-on: ${{ inputs.host == 'macos-26-intel' && 'macos-26-intel' || inputs.host == 'macos-15' && 'macos-15' || 'macos-26' }}
     env:
       LAYOUT: ${{ inputs.layout }}
     steps:

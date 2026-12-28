@@ -72,7 +72,11 @@ class BuildContract(unittest.TestCase):
         self.assertFalse(job["on"]["workflow_dispatch"]["inputs"]["approved"]["default"])
         self.assertIn("inputs.approved == true", job["jobs"]["simulator"]["if"])
         self.assertNotIn("strategy", job["jobs"]["simulator"])
-        self.assertEqual(job["jobs"]["simulator"]["runs-on"], "macos-26")
+        hosts = job["on"]["workflow_dispatch"]["inputs"]["host"]
+        self.assertEqual(hosts["options"], ["macos-26", "macos-26-intel", "macos-15"])
+        self.assertEqual(hosts["default"], "macos-26")
+        self.assertEqual(job["jobs"]["simulator"]["runs-on"],
+                         "${{ inputs.host == 'macos-26-intel' && 'macos-26-intel' || inputs.host == 'macos-15' && 'macos-15' || 'macos-26' }}")
         for tool in ("verify_evidence.py", "select_simulator.py", "VerifyMovie.swift"):
             self.assertTrue((ROOT / "Tools" / tool).is_file(), tool)
         self.assertIn("retention-days: 2", raw)

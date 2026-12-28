@@ -19,6 +19,11 @@ final class LaunchTests: XCTestCase {
         }
 
         XCTAssertTrue(bar.buttons["今天"].isSelected)
+        XCTAssertTrue(app.staticTexts["继续学习"].exists)
+        let study = app.buttons["today.library"]
+        XCTAssertTrue(study.waitForExistence(timeout: 4))
+        XCTAssertGreaterThanOrEqual(study.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(study.frame.width, app.frame.width * 0.60)
         capture("01-today")
         app.buttons["settings.open"].tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
