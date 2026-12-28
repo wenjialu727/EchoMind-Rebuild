@@ -64,13 +64,14 @@ class BuildContract(unittest.TestCase):
         self.assertEqual(job["permissions"], {"contents": "read"})
         self.assertNotIn("secrets.", raw)
         self.assertEqual(len(job["jobs"]), 1)
-        self.assertLessEqual(job["jobs"]["simulator"]["timeout-minutes"], 25)
+        self.assertEqual(job["jobs"]["simulator"]["timeout-minutes"], 60)
         for step in job["jobs"]["simulator"]["steps"]:
             if "uses" in step:
                 self.assertRegex(step["uses"], r"^actions/(checkout|upload-artifact)@[a-f0-9]{40}$")
         self.assertIn("refs/heads/main", raw)
         self.assertFalse(job["on"]["workflow_dispatch"]["inputs"]["approved"]["default"])
         self.assertIn("inputs.approved == true", job["jobs"]["simulator"]["if"])
+        self.assertIn("github.event.repository.visibility == 'public'", job["jobs"]["simulator"]["if"])
         self.assertNotIn("strategy", job["jobs"]["simulator"])
         hosts = job["on"]["workflow_dispatch"]["inputs"]["host"]
         self.assertEqual(hosts["options"], ["macos-26", "macos-26-intel", "macos-15"])

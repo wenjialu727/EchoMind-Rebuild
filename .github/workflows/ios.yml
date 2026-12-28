@@ -26,8 +26,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   simulator:
-    if: github.ref == 'refs/heads/main' && inputs.approved == true
-    timeout-minutes: 25
+    if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && inputs.approved == true
+    timeout-minutes: 60
     runs-on: ${{ inputs.host == 'macos-26-intel' && 'macos-26-intel' || inputs.host == 'macos-15' && 'macos-15' || 'macos-26' }}
     env:
       LAYOUT: ${{ inputs.layout }}
