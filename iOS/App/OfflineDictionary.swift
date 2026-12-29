@@ -3,6 +3,7 @@ import GRDB
 
 struct DictionaryEntry: Identifiable, Sendable {
     enum Match: Int, Sendable { case exact, exception, rule }
+    let query: String
     let key: String
     let lemma: String
     let pos: String
@@ -32,12 +33,18 @@ struct OfflineDictionary: Sendable {
         guard let file = bundle.url(forResource: "lexicon", withExtension: "sqlite"),
               let sidecar = bundle.url(forResource: "lex-rank", withExtension: "json")
         else { throw Failure.missing }
+        try self.init(file:file,sidecar:sidecar)
+    }
+
+    init(file:URL,sidecar:URL) throws {
         let rank = try JSONDecoder().decode(Rank.self, from: Data(contentsOf: sidecar))
         var config = Configuration()
         config.readonly = true
         let queue = try DatabaseQueue(path: file.path, configuration: config)
         try queue.read { db in
-            guard try String.fetchOne(db, sql: """
+            guard try Int.fetchOne(db,sql:"SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('lex_meta','lex_form','lex_sense','lex_translation','lex_exception')") == 5,
+                  try Int.fetchOne(db,sql:"SELECT count(*) FROM lex_form WHERE form_key='bank' AND namespace='wn'") == 18,
+                  try String.fetchOne(db, sql: """
                 SELECT build_id FROM lex_meta WHERE namespace='wn' AND release='3.0' AND format_version=1
                 """) == rank.buildID else { throw Failure.mismatch }
         }
@@ -65,7 +72,7 @@ struct OfflineDictionary: Sendable {
                         SELECT zh FROM lex_translation WHERE namespace='wn' AND lemma_key=? AND sense_key=?
                         ORDER BY ordinal,zh
                         """, arguments: [lemmaKey,key])
-                    hits[key] = DictionaryEntry(key: key, lemma: row["lemma"], pos: part,
+                    hits[key] = DictionaryEntry(query:raw,key: key, lemma: row["lemma"], pos: part,
                         gloss: row["gloss_en"], translations: zh, source: row["source_ref"], match: match)
                 }
             }
@@ -99,6 +106,10 @@ actor DictionaryService {
         try Task.checkCancellation()
         let value = try dictionary ?? OfflineDictionary()
         dictionary = value
-        return try value.lookup(word)
+        do { return try value.lookup(word) }
+        catch {
+            if !Task.isCancelled { dictionary = nil }
+            throw error
+        }
     }
 }

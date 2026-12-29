@@ -47,9 +47,15 @@ actor StudyDatabase {
     }
 }
 
+struct ReaderDestination: Identifiable {
+    let id = UUID()
+    let material: String?
+}
+
 @MainActor
 @Observable
 final class StudyData {
+    var reading: ReaderDestination?
     private(set) var page: PageSnapshot?
     private(set) var error: String?
     private(set) var loading = true
@@ -118,7 +124,15 @@ struct DataNotice: View {
 
 struct MaterialRow: View {
     let item: MaterialPreview
+    @Environment(StudyData.self) private var data
     var body: some View {
+        Button { data.reading = ReaderDestination(material:item.id) } label: { row }
+            .buttonStyle(.plain)
+            .accessibilityLabel(item.title)
+            .accessibilityIdentifier("reading.open")
+            .disabled(item.kind != "reading")
+    }
+    private var row: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(item.title, systemImage: item.kind == "listening" ? "headphones" : "book")
                 .font(.headline).lineLimit(2)
@@ -182,15 +196,7 @@ struct CollectionPage: View {
                                 } else { DataNotice(message: "材料暂时无法读取") }
                             case .words:
                                 if let words = page.words {
-                                    ForEach(words) { word in
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            Text(word.display_word).font(.headline)
-                                            Text(word.meaning)
-                                            if word.paused { Text("已暂停").foregroundStyle(Theme.secondary) }
-                                        }
-                                        .frame(maxWidth: .infinity, alignment: .leading).padding()
-                                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
-                                    }
+                                    WordList(words:words)
                                 } else { DataNotice(message: "生词暂时无法读取") }
                             case .review:
                                 if let daily = page.daily { DailyCard(value: daily) }

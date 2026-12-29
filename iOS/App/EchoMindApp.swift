@@ -80,6 +80,13 @@ private struct RootTabs: View {
                 }
             }
         }
+        .fullScreenCover(item:$data.reading) { destination in
+            NavigationStack {
+                StudyReader(id:destination.material,closeID:destination.material == nil ? "sample.close":"reading.close") {
+                    data.reading = nil
+                }
+            }
+        }
         .fullScreenCover(isPresented:$flow.presented) { TextImportPage() }
         .confirmationDialog("新建材料",isPresented:$flow.menu,titleVisibility:.visible) {
             Button("文本输入或粘贴") { flow.start() }

@@ -110,10 +110,10 @@ struct TodayPage: View {
 }
 
 struct ReadingCard: View {
-    @State private var reading = false
+    @Environment(StudyData.self) private var data
 
     var body: some View {
-        Button { reading = true } label: {
+        Button { data.reading = ReaderDestination(material:nil) } label: {
             VStack(alignment: .leading, spacing: 12) {
                 ZStack(alignment: .bottomLeading) {
                     Landscape().frame(height: 112)
@@ -141,7 +141,7 @@ struct ReadingCard: View {
         .buttonStyle(.plain)
         .accessibilityLabel("阅读体验，河边的一天")
         .accessibilityIdentifier("sample.read")
-        .fullScreenCover(isPresented: $reading) { SamplePage() }
+
     }
 }
 
@@ -172,29 +172,7 @@ private struct Landscape: View {
     }
 }
 
-private struct SamplePage: View {
-    @Environment(\.dismiss) private var dismiss
-    private let sample = ReadingSample.load()
 
-    var body: some View {
-        NavigationStack {
-            Group {
-                if let sample {
-                    InteractiveReader(text: sample.lines.joined(separator: "\n\n"))
-                } else {
-                    Text("体验正文暂不可用").padding()
-                }
-            }
-            .paperPage()
-            .navigationTitle("河边的一天")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }.accessibilityIdentifier("sample.close")
-                }
-            }
-        }
-    }
-}
 
 private struct SettingsPage: View {
     @Environment(\.dismiss) private var dismiss

@@ -98,7 +98,7 @@ extension UserStore {
         try queue.write { try Self.remove(draft, db:$0) }
     }
 
-    private static func document(_ id: String, db: Database) throws -> TextDocument {
+    static func document(_ id: String, db: Database) throws -> TextDocument {
         guard let current = try TextDocument.fetchOne(db, sql:"""
             SELECT m.id,m.title,m.source,v.body,v.no AS version
             FROM material m JOIN material_version v ON v.material_id=m.id AND m.current_no=v.no

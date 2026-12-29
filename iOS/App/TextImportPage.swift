@@ -62,6 +62,14 @@ struct TextImportPage: View {
     @FocusState private var titleFocus: Bool
 
     var body: some View {
+        if flow.screen == .reading, let item = flow.document {
+            NavigationStack {
+                StudyReader(id:item.id,closeID:"import.close") { flow.presented = false }
+            }
+        } else { form }
+    }
+
+    private var form: some View {
         NavigationStack {
             Group {
                 switch flow.screen {
@@ -75,8 +83,10 @@ struct TextImportPage: View {
                 case .duplicates: duplicate
                 case .reading, .preview:
                     if let item = flow.document {
-                        InteractiveReader(text:item.body,material:item.id,version:item.version)
-                            .id(item.id)
+                        ScrollView {
+                            Text(item.body).font(.system(.title3,design:.serif)).lineSpacing(7)
+                                .frame(maxWidth:.infinity,alignment:.leading).padding(20)
+                        }
                     }
                 }
             }

@@ -61,7 +61,32 @@ final class LaunchTests: XCTestCase {
         app.buttons["import.close"].tap()
         XCTAssertTrue(bar.waitForExistence(timeout: 15))
         XCTAssertTrue(bar.buttons["今天"].isSelected)
-        XCTAssertTrue(app.staticTexts["River bank"].firstMatch.waitForExistence(timeout: 15))
+        let imported = app.buttons["reading.open"].firstMatch
+        XCTAssertTrue(imported.waitForExistence(timeout: 15))
+        XCTAssertEqual(imported.label,"River bank")
         capture("09-imported")
+
+        imported.tap()
+        let text = app.textViews["reader.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 15))
+        text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 100,dy: 33)).tap()
+        let shore = app.buttons["sense.bank%1:17:01::"]
+        XCTAssertTrue(shore.waitForExistence(timeout: 20))
+        shore.tap()
+        capture("10-lookup")
+        app.buttons["lookup.confirm"].tap()
+        XCTAssertTrue(app.buttons["lookup.detail"].waitForExistence(timeout: 15))
+        app.buttons["reading.close"].tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 12))
+        bar.buttons["生词"].tap()
+        let card = app.buttons["word.open"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        card.tap()
+        let original = app.buttons["word.original"].firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout: 15))
+        capture("11-card")
+        original.tap()
+        XCTAssertTrue(app.textViews["reader.text"].waitForExistence(timeout: 15))
+        capture("12-origin")
     }
 }

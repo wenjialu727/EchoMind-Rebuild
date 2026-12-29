@@ -9,6 +9,8 @@ struct MaterialPreview: Identifiable, Decodable, FetchableRecord, Sendable {
 struct WordPreview: Identifiable, Decodable, FetchableRecord, Sendable {
     let id, display_word, meaning: String
     let paused: Bool
+    let due_day: String?
+    let origins: Int
 }
 
 struct PageSnapshot: Sendable {
@@ -41,7 +43,9 @@ private enum ReadSQL {
         WHERE m.state='active' ORDER BY m.last_opened_at DESC,m.id LIMIT 5
         """
     static let words = """
-        SELECT id,display_word,meaning,paused FROM learning_card ORDER BY last_saved_at DESC,id
+        SELECT id,display_word,meaning,paused,due_day,
+            (SELECT count(*) FROM card_context c WHERE c.card_id=learning_card.id) AS origins
+        FROM learning_card ORDER BY last_saved_at DESC,id
         """
     static let daily = """
         SELECT c.total,c.due,c.unseen,coalesce(l.completed,0) AS completed,coalesce(l.fresh_used,0) AS used,

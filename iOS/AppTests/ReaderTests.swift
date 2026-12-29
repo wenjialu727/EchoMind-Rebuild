@@ -26,6 +26,12 @@ final class ReaderTests: XCTestCase {
             XCTAssertNil(view.word(at: CGPoint(x: 2, y: box.midY)))
             XCTAssertNotNil(view.textStorage.attribute(.underlineStyle, at: range.start, effectiveRange: nil))
             XCTAssertNil(view.textStorage.attribute(.underlineStyle, at: range.start - 5, effectiveRange: nil))
+            let before = view.contentOffset.y
+            view.avoid(range,height:260)
+            XCTAssertGreaterThan(view.contentOffset.y,before)
+            XCTAssertEqual(view.anchor,0)
+            view.avoid(nil,height:0)
+            XCTAssertEqual(view.contentOffset.y,before,accuracy:1)
             XCTAssertNotNil(view.textStorage.attribute(.backgroundColor, at: range.start, effectiveRange: nil))
         }
         let other = ReadingIndex(text: text, material: "m", version: 3)
