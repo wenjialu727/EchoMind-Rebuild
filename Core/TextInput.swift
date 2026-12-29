@@ -37,8 +37,26 @@ struct TextInput: Sendable {
     static func inserting(_ raw: String, in original: String, at selection: NSRange?) -> String? {
         guard !raw.isEmpty else { return nil }
         guard let selection else { return original + lines(raw) }
-        guard let range = Range(selection, in:original) else { return nil }
-        return original.replacingCharacters(in:range,with:lines(raw))
+        // A platform bridge may round a split surrogate down to the preceding index.
+        // Accept only exact UTF-16 offsets reached by advancing whole Characters.
+        guard selection.location >= 0, selection.length >= 0,
+              selection.location <= original.utf16.count,
+              selection.length <= original.utf16.count - selection.location else { return nil }
+        let end = selection.location + selection.length
+        var offset = 0
+        var cursor = original.startIndex
+        var lower: String.Index?
+        while offset <= end {
+            if offset == selection.location { lower = cursor }
+            if offset == end, let lower {
+                return original.replacingCharacters(in:lower..<cursor,with:lines(raw))
+            }
+            guard cursor < original.endIndex else { break }
+            let next = original.index(after:cursor)
+            offset += original[cursor..<next].utf16.count
+            cursor = next
+        }
+        return nil
     }
 
     private static func letter(_ b: UInt8) -> Bool { (65...90).contains(b) || (97...122).contains(b) }

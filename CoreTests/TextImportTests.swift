@@ -40,6 +40,13 @@ final class TextImportTests: XCTestCase {
         let text = "😀 bank river"
         XCTAssertEqual(TextInput.inserting("shore\r\n", in:text, at:NSRange(location:3,length:4)), "😀 shore\n river")
         XCTAssertNil(TextInput.inserting("x", in:text, at:NSRange(location:1,length:0)))
+        for cluster in ["👨‍👩‍👧‍👦","e\u{301}","🇨🇳","👩🏽‍💻"] {
+            for split in 1..<cluster.utf16.count {
+                XCTAssertNil(TextInput.inserting("x", in:cluster, at:NSRange(location:split,length:0)))
+                XCTAssertNil(TextInput.inserting("x", in:cluster, at:NSRange(location:0,length:split)))
+            }
+            XCTAssertEqual(TextInput.inserting("x",in:cluster,at:NSRange(location:cluster.utf16.count,length:0)),cluster+"x")
+        }
         XCTAssertNil(TextInput.inserting("", in:text, at:nil))
         XCTAssertEqual(TextInput.inserting("!", in:text, at:nil),text+"!")
     }
