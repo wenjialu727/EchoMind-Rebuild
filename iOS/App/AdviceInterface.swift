@@ -52,6 +52,11 @@ extension ReaderModel {
               !access.busy,!access.revocationFailed,!access.blockedSession,
               access.record == expected,advicePreview?.original == packet.original,
               adviceSnapshot(id:id,generation:0) == packet.original else { return }
+        if site.notice == "tj-d114-v1" && (packet.original.target != "bank" ||
+            !["We sat on the bank of the river.", "Later, I went to the bank to deposit cash."].contains(packet.original.sentence)) {
+            adviceNote = "本次联调仅支持阅读体验中的 bank，当前内容未发送。"
+            return
+        }
         guard site.session() != nil else {
             adviceNote = "没有可用会话，本次未发送。仍可继续本地选择。"
             return
@@ -94,6 +99,8 @@ extension ReaderModel {
                 case ProxyTransport.Failure.rejected(401,_), ProxyTransport.Failure.rejected(403,_):
                     access.invalidateSession()
                     message = "会话或授权说明已失效。"
+                case ProxyTransport.Failure.rejected(503,"upstream_network"):
+                    message = "模型网关不支持当前网络，请检查代理所在设备的校园网连接。"
                 case ProxyTransport.Failure.rejected(409,_): message = "请求已受理，请勿重复发送。"
                 case ProxyTransport.Failure.rejected(429,"budget_exhausted"): message = "服务额度已用完。"
                 case ProxyTransport.Failure.rejected(429,_): message = "请求频繁，请稍后再试。"

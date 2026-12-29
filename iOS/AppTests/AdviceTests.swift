@@ -61,6 +61,14 @@ final class AdviceTests: XCTestCase {
         XCTAssertNotNil(model.choice)
         model.switchTo(nil)
         XCTAssertNil(model.adviceSnapshot(id:snapshot.requestID,generation:1))
+        let course = AdviceDeployment.course
+        XCTAssertTrue(course?.verified == true)
+        XCTAssertEqual(course?.notice,"tj-d114-v1")
+        XCTAssertEqual(course?.url.absoluteString,"https://127.0.0.1:18443/v1/disambiguations")
+        #if DEBUG && targetEnvironment(simulator) && ECHO_TONGJI_DEMO
+        XCTAssertEqual(AdviceDeployment.approved?.notice,course?.notice)
+        #else
         XCTAssertNil(AdviceDeployment.approved)
+        #endif
     }
 }

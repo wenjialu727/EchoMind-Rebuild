@@ -141,6 +141,16 @@ class BuildContract(unittest.TestCase):
         for token in ("testSystemPhotoImport", "today.image", "photo.read", "29-system", "30-calibration","31-reopened"):
             self.assertIn(token,ui)
 
+    def test_tongji_private_build_only(self):
+        access = (ROOT/"iOS/App/AdviceAccess.swift").read_text("utf8")
+        ui = (ROOT/"iOS/App/AdviceInterface.swift").read_text("utf8")
+        self.assertIn("#if DEBUG && targetEnvironment(simulator) && ECHO_TONGJI_DEMO",access)
+        self.assertIn("https://127.0.0.1:18443/v1/disambiguations",access)
+        self.assertIn("upstream_network",ui)
+        self.assertNotIn("ECHO_TONGJI_DEMO",(ROOT/"iOS/project.yml").read_text("utf8"))
+        for f in (ROOT/"iOS/App").glob("*.swift"):
+            self.assertNotIn("TONGJI_API_KEY",f.read_text("utf8"))
+
     def test_stage8(self):
         db = (IOS/"App/StudyData.swift").read_text("utf8")
         self.assertRegex(db,r"(?s)#if DEBUG.*-EchoCourseFlow.*#endif")

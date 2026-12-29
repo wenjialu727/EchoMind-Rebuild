@@ -66,3 +66,46 @@ class Boundary(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(session.post.call_args.kwargs["allow_redirects"])
             self.assertFalse(client.call_args.kwargs["trust_env"])
             self.assertLess(client.call_args.kwargs["timeout"].total,12)
+
+    async def test_tongji_network_rejection(self):
+        with patch("Proxy.server.aiohttp.ClientSession") as client:
+            session = client.return_value.__aenter__.return_value
+            session.post = MagicMock()
+            reply = session.post.return_value.__aenter__.return_value
+            reply.status = 403
+            reply.content_type = "application/json"
+            reply.headers = {}
+            reply.content.iter_chunked = MagicMock()
+            reply.content.iter_chunked.return_value.__aiter__.return_value = [
+                '{"error":{"message":"当前网络环境不支持"}}'.encode()]
+            with self.assertRaises(Rejection) as error:
+                await provider({"model":"DeepSeek-V4.1-Flash"},"fixture",tongji=True)
+            self.assertEqual((error.exception.status,error.exception.code),(503,"upstream_network"))
+            self.assertEqual(session.post.call_args.args[0],"https://agi.tongji.edu.cn/v1/chat/completions")
+            self.assertFalse(session.post.call_args.kwargs["allow_redirects"])
+            self.assertEqual(session.post.call_count,1)
+
+    async def test_no_cross_provider_routing(self):
+        with patch("Proxy.server.aiohttp.ClientSession") as client:
+            with self.assertRaises(Rejection):
+                await provider({"model":"DeepSeek-V4.1-Flash"},"fixture")
+            with self.assertRaises(Rejection):
+                await provider({"model":"deepseek-flash"},"fixture",tongji=True)
+            client.assert_not_called()
+
+    async def test_campus_route_only_for_school_gateway(self):
+        from Proxy.server import campus_connector
+        for env in ({"ECHO_CAMPUS_IPV4":"10.67.0.251"}, {"ECHO_WLAN_INDEX":"3"},
+                    {"ECHO_CAMPUS_IPV4":"127.0.0.1","ECHO_WLAN_INDEX":"3"},
+                    {"ECHO_CAMPUS_IPV4":"10.67.0.251","ECHO_WLAN_INDEX":"0"}):
+            with self.assertRaises(Rejection):
+                campus_connector(env)
+        self.assertIsNone(campus_connector({}))
+        connector = campus_connector({"ECHO_CAMPUS_IPV4":"10.67.0.251","ECHO_WLAN_INDEX":"3"})
+        try:
+            result = await connector._resolver.resolve("agi.tongji.edu.cn",443)
+            self.assertEqual(result[0]["host"],"10.67.0.251")
+            with self.assertRaises(Rejection):
+                await connector._resolver.resolve("other.invalid",443)
+        finally:
+            await connector.close()

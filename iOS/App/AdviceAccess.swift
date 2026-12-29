@@ -51,7 +51,17 @@ extension UserStore {
 
 /// A release must explicitly pin the reviewed destination and notice. No user-entered URL.
 struct AdviceDeployment: Sendable {
+    // A private simulator may reach only a locally trusted HTTPS relay.
+    static let course: Self? = URL(string:"https://127.0.0.1:18443/v1/disambiguations").map {
+        Self(url:$0,notice:"tj-d114-v1",recipient:"本机代理 → 同济大学人工智能服务平台",
+             region:"部署区域待校方确认",retentionAndTraining:"平台留存及训练政策待核实，仅限公开样句。禁止发送私人材料。",
+             cost:"消耗同济套餐积分，按模型用量结算。")
+    }
+    #if DEBUG && targetEnvironment(simulator) && ECHO_TONGJI_DEMO
+    static let approved = course
+    #else
     static let approved: Self? = nil
+    #endif
     let url: URL
     let notice, recipient, region, retentionAndTraining, cost:String
 

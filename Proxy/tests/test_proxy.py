@@ -255,3 +255,52 @@ class Economics(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Rejection):
             await self.send(sample())
         self.assertFalse(self.path.exists())
+
+    async def test_tongji_credits_are_isolated(self):
+        p = replace(self.policy,model="DeepSeek-V4.1-Flash",currency="TJ_POINTS",notice="tj-v1",
+                    input_rate=20,output_rate=80,max_input=8192,project_total=500000,
+                    session_day=500000,project_day=500000)
+        p.check(self.now)
+        for blocked in (replace(p,currency="CNY"),replace(p,notice="v1"),replace(p,input_rate=1),
+                        replace(p,output_rate=1),replace(p,model="deepseek-flash")):
+            with self.assertRaises(Rejection):
+                blocked.check(self.now)
+        self.policy = p
+        self.args = (self.args[0],p.notice)
+        with self.assertRaises(Rejection):
+            await self.send(sample())
+        self.assertFalse(self.calls)
+        self.path = self.path.with_name("credits.sqlite")
+        self.ledger = Ledger(self.path)
+        self.ledger.create(p.currency)
+        config = self.path.with_suffix(".json")
+        now = int(time.time())
+        config.write_bytes(packed(asdict(replace(p,session_until=now+60,valid_until=now+300))))
+        env = dict(ECHO_PROVIDER="tongji",ECHO_ENABLE_LIVE="1",ECHO_LEDGER_FILE=str(self.path),
+                   ECHO_POLICY_FILE=str(config),DEEPSEEK_API_KEY="official")
+        with self.assertRaises(Rejection):
+            live_config(env)
+        self.assertEqual(live_config(dict(env,TONGJI_API_KEY="campus"))[2],"campus")
+        with self.assertRaises(Rejection):
+            live_config(dict(env,ECHO_PROVIDER="deepseek"))
+        answer = await self.send(sample())
+        self.assertEqual(answer["candidateId"],"c1")
+        self.assertEqual(self.rows()[0][1],99*20+10*80)
+        self.assertEqual(self.calls[0]["model"],p.model)
+        self.assertNotIn("response_format",self.calls[0])
+        self.assertNotIn("river",self.calls[0]["messages"][0]["content"])
+
+    async def test_course_rejects_private_text_before_reserving(self):
+        self.path = self.path.with_name("demo.sqlite")
+        self.ledger = Ledger(self.path)
+        self.ledger.create("TJ_POINTS")
+        self.policy = replace(self.policy,model="DeepSeek-V4.1-Flash",currency="TJ_POINTS",notice="tj-d114-v1",
+                              max_input=8192,input_rate=20,output_rate=80,project_day=500000,
+                              project_total=500000,session_day=500000)
+        self.args = (self.args[0],self.policy.notice)
+        for obj in (sample(),dict(sample(),sentence="We sat on the bank of the river.",
+                                   target=dict(text="bank",startUTF16=14,lengthUTF16=4))):
+            with self.assertRaises(Rejection):
+                await self.send(obj)
+        self.assertEqual(self.calls,[])
+        self.assertEqual(self.rows(),[])
