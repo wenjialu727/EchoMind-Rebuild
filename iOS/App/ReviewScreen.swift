@@ -65,6 +65,8 @@ struct ReviewPanel: View {
     }
 
     private func reload() async {
+        // The presented session owns its snapshot. Requery hidden tabs when it closes.
+        guard data.reviewing == nil else { return }
         failed = false
         do {
             let summary = try await StudyDatabase.shared.access { try $0.review(.summary) }
@@ -126,9 +128,9 @@ struct ReviewScreen: View {
                 ToolbarItem(placement:.cancellationAction) {
                     Button("退出") { dismiss() }.disabled(busy).accessibilityIdentifier("review.dismiss")
                 }
-                if busy {
-                    ToolbarItem(placement:.confirmationAction) { ProgressView() }
-                }
+            }
+            .overlay(alignment:.topTrailing) {
+                if busy && page != nil { ProgressView().padding(10).accessibilityLabel("正在更新") }
             }
             .safeAreaInset(edge:.bottom) {
                 if let failure {
@@ -190,8 +192,8 @@ struct ReviewScreen: View {
                 let previousDay = page?.day
                 page = next
                 changedDay = prior != nil && prior?.correct == nil && previousDay != next.day
+                guard UIAccessibility.isVoiceOverRunning else { return }
                 if case .answer = action {
-                    data.retry()
                     let text = next.quiz?.correction.map { $0 ? "订正正确" : "订正未通过" }
                         ?? next.quiz?.correct.map { $0 ? "首答正确" : "首答错误" } ?? "已返回今日结果"
                     UIAccessibility.post(notification:.announcement,argument:text)
@@ -210,6 +212,14 @@ struct ReviewScreen: View {
     }
 
     private func question(_ q:Quiz,_ page:ReviewPage) -> some View {
+        // Keep the scroll container and footer mounted across answer, retry and next.
+        VStack(spacing:0) {
+            questionBody(q,page)
+            footer(q,page).padding(16).background(Theme.paper)
+        }
+    }
+
+    private func questionBody(_ q:Quiz,_ page:ReviewPage) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
@@ -246,18 +256,18 @@ struct ReviewScreen: View {
                     } else {
                         Text("先想一想这个词的意思，再查看答案。").foregroundStyle(Theme.secondary)
                     }
-                }.padding(19)
+                }.padding(19).id("question-start")
             }
-            .onChange(of:q.token.revision,initial:true) { _,_ in
+            .task(id:q.token) { @MainActor in
+                // Wait for the new target to be laid out. A superseded question must not scroll it.
+                await Task.yield()
+                guard !Task.isCancelled else { return }
                 if q.correct != nil { proxy.scrollTo("feedback",anchor:.bottom) }
                 else if let key = q.selected { proxy.scrollTo(key) }
                 else if q.meaning != nil { proxy.scrollTo("meaning") }
+                else { proxy.scrollTo("question-start",anchor:.top) }
             }
         }
-        .safeAreaInset(edge:.bottom) {
-            footer(q,page).padding(16).background(Theme.paper)
-        }
-        .id(q.token.session + q.token.phase)
     }
 
     private func option(_ q:Quiz,_ index:Int) -> some View {
