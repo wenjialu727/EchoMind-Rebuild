@@ -21,7 +21,8 @@ actor StudyDatabase {
                                      appropriateFor: nil, create: true)
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments
-            let folder = args.contains("-EchoCourseFlow") ? "EchoMind-CourseTest"
+            let folder = args.contains("-EchoAIError") ? "EchoMind-ErrorTest"
+                : args.contains("-EchoCourseFlow") ? "EchoMind-CourseTest"
                 : args.contains("-EchoPhotoTest") ? "EchoMind-PhotoTest" : "EchoMind"
             #else
             let folder = "EchoMind"

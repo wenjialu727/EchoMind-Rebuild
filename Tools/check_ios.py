@@ -151,6 +151,20 @@ class BuildContract(unittest.TestCase):
         for f in (ROOT/"iOS/App").glob("*.swift"):
             self.assertNotIn("TONGJI_API_KEY",f.read_text("utf8"))
 
+    def test_advice_screen_contract(self):
+        app = ROOT/"iOS/App"
+        ui = (app/"AdviceInterface.swift").read_text("utf8")
+        for k in ("advice.send", "advice.recommend", "advice.revoke","advice.confirmRevoke",
+                  "advice.cancel", "advice.failure", "advice.settings", "advice.revoked", "safeAreaInset"):
+            self.assertIn(k,ui)
+        replay = (app/"AdviceReplay.swift").read_text("utf8")
+        self.assertTrue(replay.startswith("#if DEBUG && targetEnvironment(simulator)"))
+        self.assertIn("of the river",replay)
+        self.assertIn("to deposit cash",replay)
+        self.assertNotIn("api.deepseek.com",replay)
+        self.assertIn("回放",ui)
+        self.assertIn("testAdviceFailure",(ROOT/"iOS/UITests/LaunchTests.swift").read_text("utf8"))
+
     def test_stage8(self):
         db = (IOS/"App/StudyData.swift").read_text("utf8")
         self.assertRegex(db,r"(?s)#if DEBUG.*-EchoCourseFlow.*#endif")

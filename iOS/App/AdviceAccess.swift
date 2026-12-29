@@ -57,11 +57,23 @@ struct AdviceDeployment: Sendable {
              region:"部署区域待校方确认",retentionAndTraining:"平台留存及训练政策待核实，仅限公开样句。禁止发送私人材料。",
              cost:"消耗同济套餐积分，按模型用量结算。")
     }
-    #if DEBUG && targetEnvironment(simulator) && ECHO_TONGJI_DEMO
-    static let approved = course
-    #else
-    static let approved: Self? = nil
-    #endif
+    static let approved: Self? = {
+        #if DEBUG && targetEnvironment(simulator)
+        if AdviceReplay.enabled {
+            return URL(string:"https://echo-replay.invalid/v1/disambiguations").map {
+                Self(url:$0,notice:"replay-d114-v1",recipient:"测试回放",region:"模拟器本机",
+                     retentionAndTraining:"使用已核验的公开样文结果，不连接在线模型。",cost:"不发送数据，不消耗积分。")
+            }
+        }
+        #endif
+        #if DEBUG && targetEnvironment(simulator) && ECHO_TONGJI_DEMO
+        return course
+        #else
+        return nil
+        #endif
+    }()
+
+    var replay:Bool { notice == "replay-d114-v1" }
     let url: URL
     let notice, recipient, region, retentionAndTraining, cost:String
 
@@ -73,6 +85,9 @@ struct AdviceDeployment: Sendable {
 
     // Provision only the time-limited, endpoint-scoped token via an approved device channel.
     func session() -> String? {
+        #if DEBUG && targetEnvironment(simulator)
+        if replay && AdviceReplay.enabled { return "replay-only" }
+        #endif
         guard verified,let bundle = Bundle.main.bundleIdentifier else { return nil }
         let query:[String:Any] = [
             kSecClass as String:kSecClassGenericPassword, kSecAttrService as String:bundle + ".disambiguation",
@@ -121,7 +136,7 @@ final class AdviceAccess {
     var serviceLabel: String {
         if blockedSession { return "会话已失效" }
         guard AdviceDeployment.approved?.verified == true else { return "未启用" }
-        return "按需连接"
+        return AdviceDeployment.approved?.replay == true ? "测试回放" : "按需连接"
     }
 
     var consentLabel: String {

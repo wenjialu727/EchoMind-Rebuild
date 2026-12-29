@@ -61,6 +61,13 @@ enum ProxyTransport {
         request.setValue(notice, forHTTPHeaderField: "X-Notice-Version")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        #if DEBUG && targetEnvironment(simulator)
+        if notice == "replay-d114-v1" {
+            config.protocolClasses = [AdviceReplay.self]
+            request.setValue(packet.original.requestID,forHTTPHeaderField:"X-Replay-ID")
+            request.setValue(try AdviceReplay.sample(packet),forHTTPHeaderField:"X-Replay-Sample")
+        }
+        #endif
         let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         try Task.checkCancellation()

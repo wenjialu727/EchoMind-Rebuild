@@ -61,7 +61,8 @@ struct StudyReader: View {
         Group {
             if let index = model.index, let book = model.book {
                 GeometryReader { area in
-                    let height = area.size.height * (model.expanded ? 0.85 : 0.54)
+                    let hasFeedback = model.visibleAdvice != nil || model.adviceNote != nil
+                    let height = area.size.height * (model.expanded ? 0.85 : hasFeedback ? 0.68 : 0.54)
                     ZStack(alignment:.bottom) {
                         BookSurface(model:model,index:index,book:book,obstruction:model.current == nil ? 0 : height)
                             .safeAreaInset(edge:.bottom) { if book.listening && model.current == nil { Color.clear.frame(height:92) } }
@@ -288,8 +289,8 @@ private struct LookupPanel: View {
             HStack {
                 Image(systemName:picked ? "checkmark.circle.fill":"circle").foregroundStyle(Theme.blue)
                 VStack(alignment:.leading,spacing:3) {
-                    if case .recommend(let key,let clue) = model.visibleAdvice, key == entry.key {
-                        Label("AI 建议 · 原句线索「\(clue)」",systemImage:"sparkles")
+                    if case .recommend(let key,_) = model.visibleAdvice, key == entry.key {
+                        Label("AI 建议",systemImage:"sparkles")
                             .font(.footnote).foregroundStyle(Theme.blue)
                     }
                     Text("\(entry.lemma) · \(entry.pos)  \(entry.meaning)").foregroundStyle(Theme.ink)
