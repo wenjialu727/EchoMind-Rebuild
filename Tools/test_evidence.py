@@ -71,7 +71,7 @@ class EvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             base = Path(root)
             manifest = []
-            labels = ["01-today","02-settings","03-library","04-words","05-review","06-reading","07-printed","08-text","09-imported","10-lookup","11-card","12-origin","13-listening","14-prompt","15-feedback","16-results"]
+            labels = ["01-today","02-settings","03-library","04-words","05-review","06-reading","07-printed","08-text","09-imported","10-lookup","11-card","12-origin","13-listening","14-prompt","15-feedback","16-results","17-advice","18-ocr"]
             for i, label in enumerate(labels):
                 name = f"{i}.png"
                 (base / name).write_bytes(b"\x89PNG\r\n\x1a\n")
@@ -79,7 +79,7 @@ class EvidenceTests(unittest.TestCase):
             path = base / "manifest.json"
             path.write_text(json.dumps(manifest))
             collect_screens(base, base / "out")
-            self.assertEqual(len(list((base / "out").glob("*.png"))), 16)
+            self.assertEqual(len(list((base / "out").glob("*.png"))), 18)
             path.write_text(json.dumps(manifest[:-1]))
             with self.assertRaises(ValueError):
                 collect_screens(base, base / "out")

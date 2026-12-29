@@ -23,6 +23,14 @@ final class ManagementTests: XCTestCase {
         try store.move(proposal)
         XCTAssertTrue(try store.card(original.cardID).sources.isEmpty)
         XCTAssertEqual(try store.card(other.cardID).sources.count,1)
+        try store.queue.write { try $0.execute(sql:"UPDATE learning_card SET last_saved_at=1 WHERE id=?",arguments:[other.cardID]) }
+        let audio = try store.collect(store.openBook("A01"),word:bank,choice:.personal("岸"),op:"c")
+        let audioInfo = try store.card(audio.cardID)
+        let second = try store.planMove(audioInfo,source:XCTUnwrap(audioInfo.sources.first),choice:.lex(money))
+        try store.move(second)
+        let stamp = try store.queue.read { try Int64.fetchOne($0,sql:"SELECT last_saved_at FROM learning_card WHERE id=?",arguments:[other.cardID]) }
+        XCTAssertGreaterThan(try XCTUnwrap(stamp),1)
+        XCTAssertEqual(try store.card(other.cardID).sources.count,2)
     }
 
     func testPauseAndErase() throws {
@@ -53,5 +61,16 @@ final class ManagementTests: XCTestCase {
         XCTAssertEqual(try store.openBook("A01").anchor,1350)
         XCTAssertTrue(try store.openBook(nil).preview)
         XCTAssertThrowsError(try store.checkpoint(saved.book,anchor:100))
+        let firstID = saved.book.doc.id
+        try store.eraseMaterial(store.inspectMaterial(firstID),op:"remove-audio")
+        let detached = try XCTUnwrap(store.card(saved.cardID).sources.first)
+        XCTAssertNil(detached.live_id)
+        XCTAssertEqual(detached.surface,"bank")
+        let fresh = try store.openBook("A01")
+        XCTAssertTrue(fresh.preview)
+        let next = try store.collect(fresh,word:bank,choice:.personal("河岸"),op:"again")
+        XCTAssertNotEqual(firstID,next.book.doc.id)
+        XCTAssertEqual(next.book.anchor,0)
+        XCTAssertThrowsError(try store.history(detached))
     }
 }

@@ -100,6 +100,9 @@ extension UserStore {
             let now = Int64(Date().timeIntervalSince1970*1000)
             let next = try Self.resolveCard(plan.choice,surface:plan.source.surface,now:now,db:db)
             try db.execute(sql:"INSERT INTO card_context VALUES (?,?,?) ON CONFLICT(card_id,occurrence_id) DO NOTHING",arguments:[next,plan.source.id,now])
+            if db.changesCount == 1 {
+                try db.execute(sql:"UPDATE learning_card SET last_saved_at=? WHERE id=?",arguments:[now,next])
+            }
             try db.execute(sql:"DELETE FROM card_context WHERE card_id=? AND occurrence_id=?",arguments:[old,plan.source.id])
             guard db.changesCount == 1 else { throw LearningFailure.changed }
             try Self.retire(old,db)

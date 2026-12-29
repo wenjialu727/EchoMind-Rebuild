@@ -33,6 +33,7 @@ struct MaterialLibrary: View {
     }
 
     var body: some View {
+        let rows = visible
         VStack(alignment:.leading,spacing:12) {
             Picker("材料类型",selection:$filter) {
                 Text("全部").tag("all")
@@ -51,7 +52,7 @@ struct MaterialLibrary: View {
                     }.accessibilityLabel("关闭提示")
                 }.disabled(saving).padding(.leading,12).background(Theme.selection,in:RoundedRectangle(cornerRadius:14))
             }
-            if visible.isEmpty {
+            if rows.isEmpty {
                 if items.isEmpty {
                     Button { flow.menu = true } label: {
                         Label("新建第一份材料",systemImage:"plus").frame(minHeight:44)
@@ -60,11 +61,11 @@ struct MaterialLibrary: View {
                     Button("该类型还没有材料，显示全部") { filter = "all" }.frame(minHeight:44)
                 }
             } else {
-                Text("\(visible.count) 份材料").font(.subheadline).foregroundStyle(Theme.secondary)
+                Text("\(rows.count) 份材料").font(.subheadline).foregroundStyle(Theme.secondary)
                 LazyVStack(spacing:0) {
-                    ForEach(visible) { item in
+                    ForEach(rows) { item in
                         line(item)
-                        if item.id != visible.last?.id { Divider().padding(.leading,70) }
+                        if item.id != rows.last?.id { Divider().padding(.leading,70) }
                     }
                 }.background(Theme.surface,in:RoundedRectangle(cornerRadius:20))
             }

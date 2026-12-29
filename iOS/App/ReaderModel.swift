@@ -89,16 +89,17 @@ final class ReaderModel {
     func record() {
         guard progress == nil, let book, book.state == "active", anchor != book.anchor else { return }
         progress = Task {
-            defer { progress = nil }
             while let base = self.book, base.state == "active", base.anchor != anchor {
                 let offset = anchor
                 do {
                     self.book = try await db.access { try $0.checkpoint(base,anchor:offset) }
                 } catch {
+                    progress = nil
                     problem = "位置未保存，上次记录仍保留。"
                     return
                 }
             }
+            progress = nil
             await data?.refresh()
         }
     }

@@ -80,6 +80,13 @@ final class LaunchTests: XCTestCase {
         text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 100,dy: 33)).tap()
         let shore = app.buttons["sense.bank%1:17:01::"]
         XCTAssertTrue(shore.waitForExistence(timeout: 20))
+        let advice = app.buttons["lookup.advice"]
+        XCTAssertTrue(advice.wait(for:\.isHittable,toEqual:true,timeout:10))
+        advice.tap()
+        XCTAssertTrue(app.navigationBars["AI 辨义预览"].waitForExistence(timeout:10))
+        capture("17-advice")
+        app.buttons["继续本地选择"].tap()
+        XCTAssertTrue(shore.wait(for:\.isHittable,toEqual:true,timeout:12))
         shore.tap()
         capture("10-lookup")
         app.buttons["lookup.confirm"].tap()

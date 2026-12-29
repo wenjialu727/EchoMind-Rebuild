@@ -1,3 +1,4 @@
+import SwiftUI
 import AVFoundation
 import UIKit
 import XCTest
@@ -36,6 +37,42 @@ final class ServiceTests: XCTestCase {
         draft.edit("Corrected")
         XCTAssertEqual(draft.raw, result)
         XCTAssertEqual(draft.text, "Corrected")
+        try await checkImageDraft(png,result)
+    }
+
+    // Render the actual editor with a private store and the Vision output, without touching Photos.
+    @MainActor private func checkImageDraft(_ png:Data,_ recognized:String) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store = try UserStore.installed(in:root)
+        let photo = try store.bindPhoto(TextDraft(),data:png,region:PhotoRegion(),body:recognized)
+        let flow = TextFlow()
+        try flow.photo.restore(store.draftPhoto(photo),asset:photo.asset_id)
+        flow.edit(photo)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene:scene)
+        let controller = UIHostingController(rootView:TextImportPage().environment(flow).environment(StudyData()))
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        for _ in 0..<40 {
+            window.layoutIfNeeded()
+            if flow.editor?.window != nil { break }
+            try await Task.sleep(for:.milliseconds(50))
+        }
+        XCTAssertEqual(flow.editor?.text,recognized)
+        let image = UIGraphicsImageRenderer(bounds:window.bounds).image { _ in
+            window.drawHierarchy(in:window.bounds,afterScreenUpdates:true)
+        }
+        let proof = XCTAttachment(data:try XCTUnwrap(image.pngData()),uniformTypeIdentifier:"public.png")
+        proof.name = "18-ocr"
+        proof.lifetime = .keepAlways
+        add(proof)
+        let updated = try store.persist(photo,title:"",body:recognized + " A short walk.")
+        guard case .saved(let doc) = try store.submit(updated,study:false) else { return XCTFail() }
+        XCTAssertEqual(try store.materialPhoto(doc.id).data,png)
+        XCTAssertEqual(doc.body,updated.body)
     }
 
     @MainActor

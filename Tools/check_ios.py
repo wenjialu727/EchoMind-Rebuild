@@ -112,6 +112,24 @@ class BuildContract(unittest.TestCase):
         self.assertIn('MoveSheet(', (app / "WordPages.swift").read_text("utf8"))
         self.assertIn('AudioStrip(', (app / "StudyReader.swift").read_text("utf8"))
 
+    def test_checkpoint_and_filter(self):
+        src = (IOS / "App/ReaderModel.swift").read_text("utf8")
+        record = src.split("func record() {")[1].split("func complete()")[0]
+        self.assertIn("progress = nil\n            await data?.refresh()",record)
+        library = (IOS / "App/MaterialLibrary.swift").read_text("utf8")
+        self.assertNotIn("visible.last",library)
+
+    def test_demo_entry(self):
+        wrapper = (ROOT / "Tools/open-demo.sh").read_text("utf8")
+        ci = (ROOT / "Tools/ios.sh").read_text("utf8")
+        for line in ci.splitlines():
+            if "xcodegen.zip" in line or "xcodegen/bin/xcodegen" in line:
+                self.assertIn(line,wrapper)
+        self.assertIn("python3 Tools/test_lexicon.py",wrapper)
+        self.assertIn("-onlyUsePackageVersionsFromResolvedFile",wrapper)
+        self.assertIn("open iOS/EchoMind.xcodeproj",wrapper)
+        self.assertNotIn("simctl delete",wrapper)
+
     def test_batch_build(self):
         doc = yaml.safe_load((ROOT / ".github/workflows/ios.yml").read_text())
         self.assertTrue(doc["on"]["workflow_dispatch"]["inputs"]["release"]["default"])

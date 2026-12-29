@@ -37,11 +37,14 @@ def check_results(summary, tree):
             raise ValueError(f"Expected one {name}")
 
 
+SCREENS = ("01-today", "02-settings", "03-library", "04-words", "05-review", "06-reading", "07-printed", "08-text", "09-imported", "10-lookup", "11-card", "12-origin", "13-listening", "14-prompt", "15-feedback", "16-results", "17-advice", "18-ocr")
+
+
 def collect_screens(attachments, destination):
     manifest = json.loads((attachments / "manifest.json").read_text(encoding="utf-8"))
     destination.mkdir(exist_ok=True)
     files = set()
-    for label in ("01-today", "02-settings", "03-library", "04-words", "05-review", "06-reading", "07-printed", "08-text", "09-imported", "10-lookup", "11-card", "12-origin", "13-listening", "14-prompt", "15-feedback", "16-results"):
+    for label in SCREENS:
         entries = [n for n in nodes(manifest) if "exportedFileName" in n and
                    any(label in str(n.get(k, "")) for k in ("suggestedHumanReadableName", "name", "exportedFileName"))]
         if len(entries) != 1:
