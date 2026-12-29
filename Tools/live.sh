@@ -13,7 +13,7 @@ work="$out/private-live"
 mkdir "$work"
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 test "$GITHUB_RUN_ATTEMPT" = 1
-test "$(head -1 "$ev/status.txt")" = phase=complete
+test "$(head -1 "$ev/status.txt")" = phase=prepared
 read -r device runtime < "$out/device.txt"
 bundle=app.echomind.course.test
 udid=$(xcrun simctl create EchoMind-Live "$device" "$runtime")
@@ -69,4 +69,4 @@ cp "$work"/screens/*.png "$ev/screens/"
 (cd "$ev" && find . -type f ! -name SHA256SUMS.txt -print | LC_ALL=C sort | while read -r file; do
     shasum -a 256 "$file"
  done > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
-python3 Tools/handoff.py "$ev" "$GITHUB_SHA"
+echo "Live receipt and movie validated"

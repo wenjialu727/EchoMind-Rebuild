@@ -10,7 +10,8 @@ mkdir -p "$out"
 mode=${1:-all}
 case "$mode" in
   release) test -f "$ev/summary.json" && test -f "$out/expected.lock" || exit 2 ;;
-  test|all) mkdir "$ev" || { echo "Use a fresh checkout to avoid stale evidence"; exit 2; } ;;
+  resume) test -f "$ev/live.json" && test -f "$out/expected.lock" || exit 2 ;;
+  prepare|test|all) mkdir "$ev" || { echo "Use a fresh checkout to avoid stale evidence"; exit 2; } ;;
   *) exit 2 ;;
 esac
 result="$out/Tests.xcresult"
@@ -48,6 +49,7 @@ finish() {
 trap finish EXIT
 lock=iOS/EchoMind.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 if [[ "$mode" != release ]]; then
+if [[ "$mode" != resume ]]; then
 {
   if [[ -n "${GITHUB_SHA:-}" ]]; then
     [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
@@ -84,11 +86,12 @@ python3 Tools/test_lexicon.py
 mkdir -p "$(dirname "$lock")"
 cp "$out/expected.lock" "$lock"
 
+fi
 phase=simulator
 xcrun simctl list --json > "$out/devices.json"
 python3 Tools/select_simulator.py "$out/devices.json" "$layout" > "$out/device.txt"
 read -r device runtime < "$out/device.txt"
-cat "$out/device.txt" | tee -a "$ev/revision.txt"
+[[ "$mode" == resume ]] || cat "$out/device.txt" | tee -a "$ev/revision.txt"
 udid=$(xcrun simctl create EchoMind-CI "$device" "$runtime")
 xcrun simctl boot "$udid"
 # Boot concurrently with the Debug compilation.
@@ -101,8 +104,11 @@ python3 Tools/test_simulator.py
 args=(-project iOS/EchoMind.xcodeproj -scheme EchoMind -destination "platform=iOS Simulator,id=$udid"
       -derivedDataPath "$out/DerivedData" -onlyUsePackageVersionsFromResolvedFile
       EM_ENV=test CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
+if [[ "$mode" != resume ]]; then
 phase=compile
 xcodebuild build-for-testing "${args[@]}" -configuration Debug | tee "$out/compile.log"
+if [[ "$mode" == prepare ]]; then phase=prepared; exit 0; fi
+fi
 phase=test
 for attempt in 1 2; do
 xcrun simctl bootstatus "$udid" -b
@@ -137,7 +143,7 @@ phase=evidence
 python3 Tools/verify_evidence.py "$ev" "$out/captures"
 xcrun swift Tools/VerifyMovie.swift "$ev/navigation.mov" | tee -a "$ev/revision.txt"
 phase=test-complete
-if [[ "$mode" == test ]]; then exit 0; fi
+if [[ "$mode" == test || "$mode" == resume ]]; then exit 0; fi
 fi
 phase=release
 xcodebuild build -project iOS/EchoMind.xcodeproj -scheme EchoMind -configuration Release \
