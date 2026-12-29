@@ -250,7 +250,9 @@ final class LaunchTests: XCTestCase {
         press("advice.revoke")
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout:15))
         capture("36-revoke")
-        app.alerts.firstMatch.buttons["确认撤回"].tap()
+        let confirm = app.alerts.firstMatch.buttons.matching(identifier:"advice.confirmRevoke").firstMatch
+        XCTAssertTrue(confirm.wait(for:\.isHittable,toEqual:true,timeout:15))
+        confirm.tap()
         let revoked = app.staticTexts["advice.revoked"]
         XCTAssertTrue(revoked.waitForExistence(timeout:20))
         app.terminate()
