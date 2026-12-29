@@ -42,12 +42,11 @@ class BuildContract(unittest.TestCase):
         for name, target in targets.items():
             for source in target["sources"]:
                 path = source if isinstance(source, str) else source["path"]
-                if path in ("../Resources/A01-v1.wav","../Resources/A01-v1.m4a"):
-                    self.assertTrue(source.get("optional"))
-                else:
-                    self.assertTrue((IOS / path).exists(), path)
+                self.assertTrue((IOS / path).exists(), path)
             if name != "EchoMind":
                 self.assertIn({"target": "EchoMind"}, target["dependencies"])
+        self.assertIn("App", targets["EchoMind"]["sources"])
+        self.assertNotIn("A01-v1",str(targets["EchoMind"]["sources"]))
         self.assertIn("../Core", targets["EchoMind"]["sources"])
         self.assertIn("../CoreTests", targets["EchoTests"]["sources"])
         self.assertNotIn("Fixtures", str(targets["EchoMind"]["sources"]))

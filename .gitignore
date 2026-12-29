@@ -53,3 +53,5 @@ __pycache__/
 /Proxy/runtime/
 /Resources/A01-*.wav
 /Resources/A01-*.m4a
+/iOS/App/A01-*.m4a
+/iOS/App/A01-*.wav
