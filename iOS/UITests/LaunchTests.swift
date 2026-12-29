@@ -250,9 +250,13 @@ final class LaunchTests: XCTestCase {
         }
         press("today.image")
         let screen = XCUIScreen.main
-        let end = Date().addingTimeInterval(35)
+        // A cold PhotosUI service took >35s on the Intel simulator. The first
+        // screenshot can predate the picker even when the call returns later.
+        let end = Date().addingTimeInterval(150)
         var selected = false
-        while Date() < end {
+        var samples = 0
+        while Date() < end || samples < 3 {
+            samples += 1
             let shot = screen.screenshot()
             if let image = shot.image.cgImage, let point = Self.fixtureCenter(image) {
                 keep(shot,"29-system")
@@ -263,9 +267,10 @@ final class LaunchTests: XCTestCase {
             RunLoop.current.run(until:Date().addingTimeInterval(0.45))
         }
         XCTAssertTrue(selected,"Missing synthetic album image. Seed a disposable simulator using Tools/ios.sh.")
+        XCTAssertTrue(app.buttons["photo.read"].waitForExistence(timeout:60))
         press("photo.read")
         let body = app.textViews["import.body"]
-        XCTAssertTrue(body.waitForExistence(timeout:45))
+        XCTAssertTrue(body.waitForExistence(timeout:75))
         let line = "We sat on the bank."
         XCTAssertEqual((body.value as? String)?.trimmingCharacters(in:.whitespacesAndNewlines),line)
         keep(app.screenshot(),"30-calibration")
@@ -285,12 +290,12 @@ final class LaunchTests: XCTestCase {
     private static func fixtureCenter(_ image:CGImage) -> CGVector? {
         let w = 180, h = w * image.height / image.width
         guard h > w, let ctx = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,
-            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue),
               let pixels = ctx.data?.assumingMemoryBound(to:UInt8.self) else { return nil }
         ctx.draw(image,in:CGRect(x:0,y:0,width:w,height:h))
         func marker(_ x:Int,_ y:Int) -> Bool {
             let i = (y*w+x)*4
-            return pixels[i] > 195 && pixels[i+1] < 70 && pixels[i+2] > 195
+            return pixels[i] > 175 && pixels[i+1] < 95 && pixels[i+2] > 175
         }
         for y in 0..<(h-18) {
             var x = 0
@@ -299,7 +304,7 @@ final class LaunchTests: XCTestCase {
                 let left = x
                 while x < w && marker(x,y) { x += 1 }
                 let span = x-left, mid = left+span/2, bottom = y+span*3/4
-                if span >= 20 && bottom < h && marker(mid,bottom) && !marker(mid,y+span/3) {
+                if span >= 20 && bottom < h && marker(mid,bottom) && !marker(mid,y+span/2) {
                     return CGVector(dx:CGFloat(mid)/CGFloat(w),dy:CGFloat(y+span/2)/CGFloat(h))
                 }
             }
