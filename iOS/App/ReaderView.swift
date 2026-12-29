@@ -23,6 +23,10 @@ final class ReaderTextView: UITextView {
         isEditable = false
         isSelectable = false
         accessibilityIdentifier = "reader.text"
+        accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: "下一个词并查词", target: self, selector: #selector(nextWord)),
+            UIAccessibilityCustomAction(name: "上一个词并查词", target: self, selector: #selector(previousWord))
+        ]
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap(_:))))
     }
 
@@ -31,6 +35,22 @@ final class ReaderTextView: UITextView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if event?.type == .touches { moving = isDragging || isDecelerating }
         return super.hitTest(point, with: event)
+    }
+
+    @objc private func nextWord() -> Bool { moveWord(forward: true) }
+    @objc private func previousWord() -> Bool { moveWord(forward: false) }
+
+    func moveWord(forward: Bool) -> Bool {
+        guard let revision, let target = revision.step(from: active, forward: forward),
+              let choose, let word = target.slice(in: revision.text) else { return false }
+        choose(target)
+        scrollRangeToVisible(NSRange(location: target.start, length: target.length))
+        if UIAccessibility.isVoiceOverRunning {
+            let line = (revision.text as NSString).paragraphRange(for: NSRange(location: target.start, length: 0))
+            let column = target.start - line.location + 1
+            UIAccessibility.post(notification: .announcement, argument: "\(word)，段内位置 \(column)")
+        }
+        return true
     }
 
     @objc private func tap(_ gesture: UITapGestureRecognizer) {

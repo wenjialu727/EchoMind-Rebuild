@@ -17,6 +17,12 @@ final class ReaderTests: XCTestCase {
             view.layoutIfNeeded()
             let box = try XCTUnwrap(view.box(for: range))
             XCTAssertEqual(view.word(at: CGPoint(x: box.midX, y: box.midY)), range)
+            var tapped: TextRange?
+            view.choose = { tapped = $0 }
+            XCTAssertTrue(view.moveWord(forward: false))
+            XCTAssertEqual(tapped?.start, range.start - 5)
+            XCTAssertFalse(view.moveWord(forward: true))
+            XCTAssertEqual(tapped?.start, range.start - 5)
             XCTAssertNil(view.word(at: CGPoint(x: 2, y: box.midY)))
             XCTAssertNotNil(view.textStorage.attribute(.underlineStyle, at: range.start, effectiveRange: nil))
             XCTAssertNil(view.textStorage.attribute(.underlineStyle, at: range.start - 5, effectiveRange: nil))

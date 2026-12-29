@@ -51,6 +51,18 @@ struct ReadingIndex: Sendable {
         return nil
     }
 
+    func step(from current: TextRange?, forward: Bool) -> TextRange? {
+        guard let current else { return forward ? words.first : words.last }
+        var low = 0, high = words.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if words[mid].start < current.start { low = mid + 1 } else { high = mid }
+        }
+        guard words.indices.contains(low), words[low] == current else { return nil }
+        let next = low + (forward ? 1 : -1)
+        return words.indices.contains(next) ? words[next] : nil
+    }
+
     func highlights(_ snapshots: [SourcePosition: String]) -> [TextRange] {
         snapshots.compactMap { position, surface -> TextRange? in
             guard position.material == material, position.version == version,

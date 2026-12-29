@@ -9,6 +9,14 @@ final class ReadingTests: XCTestCase {
     func testLongArticleAndHistoricalMarks() throws {
         let text = String(repeating: "中", count: 50000 - 25) + "😀 bank bank.\n😀 bank bank."
         XCTAssertEqual(text.count, 50000)
+        let reading = ReadingIndex(text: text, material: "m", version: 2)
+        let final = try XCTUnwrap(reading.words.last)
+        XCTAssertEqual(reading.step(from: nil, forward: false), final)
+        XCTAssertNil(reading.step(from: final, forward: true))
+        let before = try XCTUnwrap(reading.step(from: final, forward: false))
+        XCTAssertEqual(before.start + 5, final.start)
+        XCTAssertEqual(reading.step(from: before, forward: true), final)
+        XCTAssertNil(reading.step(from: TextRange(start: 0, length: 4), forward: true))
         let startTime = ContinuousClock.now
         let document = ReadingIndex(text: text, material: "m", version: 2)
         XCTAssertLessThan(startTime.duration(to: .now), .seconds(2))
