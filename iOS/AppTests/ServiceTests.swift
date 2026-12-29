@@ -171,40 +171,48 @@ final class ServiceTests: XCTestCase {
             candidates: [.init(key: "k", lemma: "bank", pos: "n", definition: "shore")],
             opening: 1, manualRevision: 0, consentRevision: 1)
         let packet = try XCTUnwrap(AdvicePacket(snapshot))
-        let body = try TongjiClient.body(packet)
+        let body = try DeepSeekClient.body(packet)
         let wire = try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:Any])
-        XCTAssertEqual(wire["model"] as? String, "DeepSeek-V4.1-Flash")
+        XCTAssertEqual(wire["model"] as? String, "deepseek-flash")
+        XCTAssertEqual((wire["thinking"] as? [String:String])?["type"],"disabled")
+        XCTAssertEqual((wire["response_format"] as? [String:String])?["type"],"json_object")
+        let probe = try XCTUnwrap(JSONSerialization.jsonObject(with:DeepSeekClient.body(nil)) as? [String:Any])
+        XCTAssertNil(probe["response_format"])
+        XCTAssertEqual((probe["thinking"] as? [String:String])?["type"],"disabled")
+        #if DEBUG && targetEnvironment(simulator)
+        XCTAssertThrowsError(try LiveAcceptance.reserve(packet))
+        XCTAssertThrowsError(try LiveAcceptance.reserve(nil))
+        #endif
         let messages = try XCTUnwrap(wire["messages"] as? [[String:String]])
         let sent = try XCTUnwrap(messages.last?["content"])
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(sent.utf8)) as? [String:Any])
         XCTAssertEqual(Set(fields.keys),["sentence","target","candidates"])
         XCTAssertFalse(sent.contains(snapshot.requestID))
         XCTAssertFalse(sent.contains(snapshot.source.material))
-        XCTAssertFalse(String(decoding:try TongjiClient.body(nil),as:UTF8.self).contains(snapshot.sentence))
-        func parse(_ answer:String,finish:String = "stop") throws -> AdviceResult {
+        XCTAssertFalse(String(decoding:try DeepSeekClient.body(nil),as:UTF8.self).contains(snapshot.sentence))
+        func parse(_ answer:String,finish:String = "stop",model:String = "deepseek-flash") throws -> AdviceResult {
             let raw = try JSONSerialization.data(withJSONObject:[
-                "model":"DeepSeek-V4.1-Flash","choices":[["finish_reason":finish,
+                "model":model,"choices":[["finish_reason":finish,
                 "message":["role":"assistant","content":answer]]]])
-            let data = try TongjiClient.normalize(raw,packet:packet)
+            let data = try DeepSeekClient.normalize(raw,packet:packet)
             return snapshot.validate(data,current:snapshot)
         }
         let good = #"{"status":"match","candidateId":"c1","evidence":"river"}"#
         XCTAssertEqual(try parse(good), .recommend(key:"k",evidence:"river"))
         XCTAssertEqual(try parse(#"{"status":"no_match"}"#),.noMatch)
+        XCTAssertThrowsError(try parse(good,model:"deepseek-v4-pro"))
         XCTAssertThrowsError(try parse(good,finish:"length"))
         XCTAssertThrowsError(try parse(good.replacingOccurrences(of:"c1",with:"c2")))
         XCTAssertThrowsError(try parse(good.replacingOccurrences(of:"river",with:"bank")))
         XCTAssertThrowsError(try parse(good.replacingOccurrences(of:"river",with:"invented")))
         XCTAssertThrowsError(try parse(#"{"status":"uncertain","status":"no_match"}"#))
         XCTAssertThrowsError(try parse(#"{"status":"match","candidateId":"c1","evidence":"river","version":1}"#))
-        let campus = Data(#"{"error":{"message":"当前网络环境不支持"}}"#.utf8)
-        XCTAssertEqual(TongjiClient.refusal(403,data:campus),"upstream_network")
-        XCTAssertEqual(TongjiClient.refusal(403,data:Data()),"denied")
-        XCTAssertEqual(TongjiClient.refusal(429,data:Data()),"rate")
-        XCTAssertEqual(TongjiClient.refusal(402,data:Data()),"budget_exhausted")
+        XCTAssertEqual(DeepSeekClient.refusal(403,data:Data()),"denied")
+        XCTAssertEqual(DeepSeekClient.refusal(429,data:Data()),"rate")
+        XCTAssertEqual(DeepSeekClient.refusal(402,data:Data()),"budget_exhausted")
         let quota = Data(#"{"error":{"code":"insufficient_quota"}}"#.utf8)
-        XCTAssertEqual(TongjiClient.refusal(429,data:quota),"budget_exhausted")
-        XCTAssertThrowsError(try TongjiClient.normalize(Data(repeating:0,count:32769),packet:packet))
+        XCTAssertEqual(DeepSeekClient.refusal(429,data:quota),"budget_exhausted")
+        XCTAssertThrowsError(try DeepSeekClient.normalize(Data(repeating:0,count:32769),packet:packet))
         let reply = try await ProxyTransport.probe(packet, interceptor: FixtureProtocol.self)
         XCTAssertEqual(snapshot.validate(reply, current: snapshot), .uncertain)
         for code in [400,401,403,409,413,415,429,502,503,504] {
@@ -215,7 +223,7 @@ final class ServiceTests: XCTestCase {
         XCTAssertNil(config.httpCookieStorage)
         XCTAssertNil(config.urlCredentialStorage)
         XCTAssertEqual(config.timeoutIntervalForResource, 8)
-        XCTAssertEqual(TongjiClient.endpoint,"https://agi.tongji.edu.cn/v1/chat/completions")
+        XCTAssertEqual(DeepSeekClient.endpoint,"https://api.deepseek.com/chat/completions")
         XCTAssertFalse(ProxyTransport.accepts(302, type: "application/json", encoding: nil, count: 10))
         XCTAssertFalse(ProxyTransport.accepts(200, type: "text/html", encoding: nil, count: 10))
         XCTAssertFalse(ProxyTransport.accepts(200, type: "application/json", encoding: "gzip", count: 10))
@@ -255,7 +263,7 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        let json = #"{"model":"DeepSeek-V4.1-Flash","choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"status\":\"uncertain\"}"}}]}"#
+        let json = #"{"model":"deepseek-flash","choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"status\":\"uncertain\"}"}}]}"#
         client?.urlProtocol(self, didLoad: Data(json.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }

@@ -129,6 +129,8 @@ struct AdviceAction: View {
                         Label("AI 语境辨义",systemImage:"sparkles")
                         if AdviceDeployment.approved?.replay == true {
                             Text("测试回放").font(.caption).foregroundStyle(Theme.secondary)
+                        } else if AdviceDeployment.live {
+                            Text("真实联网").font(.caption).foregroundStyle(Theme.blue)
                         }
                     }.frame(minHeight:44).contentShape(Rectangle())
                 }.accessibilityIdentifier("lookup.advice")
@@ -161,9 +163,8 @@ struct AdviceAction: View {
 private func adviceFailure(_ error:Error) -> String {
     switch error {
     case ProxyTransport.Failure.rejected(401,_): return "API Key 无效，请更换。"
-    case ProxyTransport.Failure.rejected(403,"upstream_network"): return "当前网络不支持，请检查校园网连接。"
-    case ProxyTransport.Failure.rejected(403,_): return "访问受限，请核对校园网和模型权限。"
-    case ProxyTransport.Failure.rejected(429,"budget_exhausted"): return "套餐额度不足，请检查同济平台余额。"
+    case ProxyTransport.Failure.rejected(403,_): return "访问受限，请检查 API Key 和模型权限。"
+    case ProxyTransport.Failure.rejected(429,"budget_exhausted"): return "额度不足，请检查 DeepSeek 账户余额。"
     case ProxyTransport.Failure.rejected(429,_): return "请求频繁，请稍后再试。"
     case URLError.notConnectedToInternet, URLError.networkConnectionLost, URLError.cannotConnectToHost:
         return "网络连接不可用。"
@@ -179,8 +180,12 @@ private struct AdviceDisclosure: View {
             Label("测试回放 · 不联网，不计费",systemImage:"play.rectangle")
                 .foregroundStyle(Theme.blue)
         } else {
-            Text("同济 AI 平台 · DeepSeek-V4.1-Flash")
-            Text("使用你的 API Key，消耗套餐积分。平台可见 IP 与请求时间，数据留存、处理地区和训练规则请向平台核实。请勿发送敏感信息。")
+            if AdviceDeployment.live {
+                Text("真实联网 · DeepSeek 官方接口").font(.headline)
+                    .foregroundStyle(Theme.blue).accessibilityIdentifier("advice.live")
+            }
+            Text("DeepSeek 官方平台 · deepseek-flash")
+            Text("使用你的 API Key，按用量计费。平台可见 IP 与请求时间，数据留存、处理地区和训练规则请向平台核实。请勿发送敏感信息。")
         }
         Text("同意后，每次点「AI 语境辨义」即处理当前原句、选词位置和词典候选。不会自动收藏。可在设置撤回，已发内容无法追回。")
     }
@@ -205,7 +210,7 @@ private struct AdvicePreview: View {
                         } label: {
                             Label("配置 AI 与隐私",systemImage:"gearshape")
                         }
-                        Text("本次尚未发送。请核对授权及同济 API Key，或返回手选。")
+                        Text("本次尚未发送。请核对授权及DeepSeek API Key，或返回手选。")
                             .font(.footnote).foregroundStyle(Theme.secondary)
                     }
                 }
@@ -266,7 +271,18 @@ private struct AdvicePreferences: View {
 
     var body: some View {
         List {
-            if !replay { credentials }
+            if AdviceDeployment.live {
+                Section("真实联网 · DeepSeek") {
+                    if access.hasKey {
+                        Button("清除 API Key",role:.destructive) { clearing = true }
+                            .disabled(access.busy).accessibilityIdentifier("advice.clear")
+                    } else if !access.busy && access.keyError == nil && access.record != nil {
+                        Text("模拟器测试密钥已清除或未配置。").accessibilityIdentifier("advice.cleared")
+                    } else if let error = access.keyError {
+                        Text(error).font(.footnote)
+                    }
+                }
+            } else if !replay { credentials }
             Section("语境辨义") {
                 LabeledContent("本机授权",value:access.consentLabel)
                 if let record = access.record, !record.granted, record.generation > 0 {
@@ -317,9 +333,9 @@ private struct AdvicePreferences: View {
 
     private var credentials:some View {
         Section {
-            LabeledContent("同济 AI 平台",value:access.serviceLabel)
-            Text("DeepSeek-V4.1-Flash").font(.subheadline).foregroundStyle(Theme.secondary)
-            SecureField(access.hasKey ? "输入新 API Key 以更换" : "输入同济 API Key",text:$draft)
+            LabeledContent("DeepSeek 官方平台",value:access.serviceLabel)
+            Text("deepseek-flash").font(.subheadline).foregroundStyle(Theme.secondary)
+            SecureField(access.hasKey ? "输入新 API Key 以更换" : "输入DeepSeek API Key",text:$draft)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .privacySensitive().frame(minHeight:44)
                 .disabled(access.busy || probe != nil)
@@ -349,7 +365,7 @@ private struct AdvicePreferences: View {
                     .disabled(access.busy).accessibilityIdentifier("advice.clear")
             }
         } footer: {
-            Text("密钥仅保存在本机钥匙串。更换后需重新授权。测试连接会用已保存的密钥向同济发送固定短消息，消耗套餐积分，不发送学习内容。")
+            Text("密钥仅保存在本机钥匙串。更换后需重新授权。测试连接会用已保存的密钥向 DeepSeek 发送固定短消息，按用量计费，不发送学习内容。")
         }
     }
 

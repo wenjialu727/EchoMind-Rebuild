@@ -1,6 +1,6 @@
 import Foundation
 
-/// Fixed Tongji destination. The URLProtocol override is only for isolated debug tests.
+/// Fixed DeepSeek destination. The URLProtocol override is only for isolated debug tests.
 enum ProxyTransport {
     enum Failure: Error { case invalid, oversized, unavailable, rejected(Int,String) }
 
@@ -69,8 +69,23 @@ enum ProxyTransport {
             throw Failure.unavailable
             #endif
         } else {
-            guard site.url.absoluteString == TongjiClient.endpoint, site.notice == "tj-byok-v1" else { throw Failure.unavailable }
+            guard site.url.absoluteString == DeepSeekClient.endpoint, site.notice == "deepseek-byok-v1" else { throw Failure.unavailable }
         }
+        #if DEBUG && targetEnvironment(simulator)
+        if AdviceDeployment.live {
+            do {
+                guard !site.replay, !AdviceReplay.enabled else { throw Failure.unavailable }
+                let trial = try LiveAcceptance.reserve(packet)
+                let result = try await send(packet,to:site.url,config:configuration(),token:key,replay:false)
+                try Task.checkCancellation()
+                try trial.record(result)
+                return result
+            } catch {
+                LiveAcceptance.logFailure(error)
+                throw error
+            }
+        }
+        #endif
         return try await send(packet,to:site.url,config:configuration(),token:key,replay:site.replay)
     }
 
@@ -78,7 +93,7 @@ enum ProxyTransport {
                              token:String,replay:Bool) async throws -> Data {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.httpBody = try TongjiClient.body(packet)
+        request.httpBody = try DeepSeekClient.body(packet)
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
@@ -97,7 +112,7 @@ enum ProxyTransport {
         let status = http.statusCode == 408 ? 504 : http.statusCode
         guard accepts(200,type:http.mimeType, encoding:http.value(forHTTPHeaderField:"Content-Encoding"),
                       count:1,charset:http.textEncodingName), http.expectedContentLength <= 32768 else {
-            if status != 200 { throw Failure.rejected(status == 402 ? 429 : status,TongjiClient.refusal(status,data:Data())) }
+            if status != 200 { throw Failure.rejected(status == 402 ? 429 : status,DeepSeekClient.refusal(status,data:Data())) }
             throw Failure.invalid
         }
         var result = Data()
@@ -108,8 +123,8 @@ enum ProxyTransport {
         }
         try Task.checkCancellation()
         guard status == 200 else {
-            throw Failure.rejected(status == 402 ? 429 : status,TongjiClient.refusal(status,data:result))
+            throw Failure.rejected(status == 402 ? 429 : status,DeepSeekClient.refusal(status,data:result))
         }
-        return try TongjiClient.normalize(result,packet:packet)
+        return try DeepSeekClient.normalize(result,packet:packet)
     }
 }

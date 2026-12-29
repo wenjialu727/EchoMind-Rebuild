@@ -116,7 +116,7 @@ xcrun simctl io "$udid" recordVideo --codec=h264 "$ev/navigation.mov" > "$out/vi
 recorder=$!
 test_rc=0
 xcodebuild test-without-building "${args[@]}" -configuration Debug -parallel-testing-enabled NO \
-  -resultBundlePath "$result" | tee "$out/test.log" || test_rc=$?
+  -skip-testing:EchoUITests/LaunchTests/testDeepSeekLive -resultBundlePath "$result" | tee "$out/test.log" || test_rc=$?
 stop_video
 if [[ "$attempt" == 1 && "$test_rc" == 65 ]] && python3 Tools/simulator_retry.py "$out/test.log"; then
   echo "AX bootstrap timed out before UI start; restarting disposable simulator once" | tee -a "$ev/revision.txt"

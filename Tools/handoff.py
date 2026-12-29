@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+from verify_live import SCREENS_LIVE, validate_live
 from verify_evidence import check_results, SCREENS
 
 
@@ -34,10 +35,18 @@ def verify(root, commit, allowed):
 def validate(root, commit):
     allowed = {"revision.txt","status.txt","navigation.mov","summary.json","tests.json"}
     allowed.update("screens/"+label+".png" for label in SCREENS)
+    labels=SCREENS
+    if (root/"live.json").exists():
+        live=json.loads((root/"live.json").read_text("utf8"))
+        if live["commit"]!=commit:raise ValueError("live commit mismatch")
+        validate_live(live["results"])
+        allowed.update(["live.json","live.mov"])
+        allowed.update("screens/"+name+".png" for name in SCREENS_LIVE)
+        labels=SCREENS+SCREENS_LIVE
     verify(root,commit,allowed)
     summary,tree = [json.loads((root/f).read_text("utf8")) for f in ("summary.json","tests.json")]
     check_results(summary,tree)
-    for label in SCREENS:
+    for label in labels:
         with (root/"screens"/(label+".png")).open("rb") as png:
             if png.read(8)!=b"\x89PNG\r\n\x1a\n":
                 raise ValueError(label)

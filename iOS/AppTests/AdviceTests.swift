@@ -63,9 +63,37 @@ final class AdviceTests: XCTestCase {
         XCTAssertNil(model.adviceSnapshot(id:snapshot.requestID,generation:1))
         let site = try XCTUnwrap(AdviceDeployment.approved)
         XCTAssertTrue(site.verified)
-        XCTAssertEqual(site.notice,"tj-byok-v1")
-        XCTAssertEqual(site.url.absoluteString,"https://agi.tongji.edu.cn/v1/chat/completions")
+        XCTAssertEqual(site.notice,"deepseek-byok-v1")
+        XCTAssertEqual(site.url.absoluteString,"https://api.deepseek.com/chat/completions")
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    func testDeepSeekLiveIsolation() {
+        let live = ["-EchoDeepSeekLive","-EchoUITestStableFrames"]
+        XCTAssertTrue(AdviceDeployment.acceptsLive(live,bundle:"app.echomind.course.test"))
+        XCTAssertFalse(AdviceDeployment.acceptsLive(live,bundle:"app.echomind.course.dev"))
+        XCTAssertFalse(AdviceDeployment.acceptsLive(live + ["-EchoCourseFlow"],bundle:"app.echomind.course.test"))
+        XCTAssertFalse(AdviceDeployment.acceptsLive(live + ["-EchoAIError"],bundle:"app.echomind.course.test"))
+        XCTAssertFalse(AdviceDeployment.acceptsLive([],bundle:"app.echomind.course.test"))
+        XCTAssertFalse(AdviceDeployment.live)
+    }
+
+    @MainActor
+    func testDeepSeekConsumeOnce() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let path = root.appendingPathComponent("echomind-live.key")
+        let synthetic = "sk-" + UUID().uuidString.lowercased()
+        try Data((synthetic + "\n").utf8).write(to:path)
+        XCTAssertTrue(try AdviceVault.consumeLiveFile(in:root) == synthetic)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:path.path))
+        XCTAssertNil(try AdviceVault.consumeLiveFile(in:root))
+        try Data("invalid".utf8).write(to:path)
+        XCTAssertThrowsError(try AdviceVault.consumeLiveFile(in:root))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:path.path))
+    }
+    #endif
 
     @MainActor
     func testBYOKSystemKeychain() throws {
@@ -99,17 +127,17 @@ final class AdviceTests: XCTestCase {
         await access.saveKey(" \(token)\n")
         XCTAssertEqual(saved,token)
         XCTAssertTrue(access.hasKey)
-        XCTAssertFalse(access.permits("tj-byok-v1"))
-        await access.grant("tj-byok-v1",expected:row)
-        XCTAssertTrue(access.permits("tj-byok-v1"))
+        XCTAssertFalse(access.permits("deepseek-byok-v1"))
+        await access.grant("deepseek-byok-v1",expected:row)
+        XCTAssertTrue(access.permits("deepseek-byok-v1"))
         await access.saveKey(token+"2")
-        XCTAssertFalse(access.permits("tj-byok-v1"))
+        XCTAssertFalse(access.permits("deepseek-byok-v1"))
         XCTAssertEqual(saved,token+"2")
-        await access.grant("tj-byok-v1",expected:row)
+        await access.grant("deepseek-byok-v1",expected:row)
         await access.clearKey()
         XCTAssertNil(saved)
         XCTAssertFalse(access.hasKey)
-        XCTAssertFalse(access.permits("tj-byok-v1"))
+        XCTAssertFalse(access.permits("deepseek-byok-v1"))
         XCTAssertEqual(row.generation,4)
     }
 
@@ -125,6 +153,6 @@ final class AdviceTests: XCTestCase {
         XCTAssertFalse(access.hasKey)
         await access.clearKey()
         XCTAssertNotNil(access.keyError)
-        XCTAssertFalse(access.permits("tj-byok-v1"))
+        XCTAssertFalse(access.permits("deepseek-byok-v1"))
     }
 }

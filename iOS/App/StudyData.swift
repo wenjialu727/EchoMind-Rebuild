@@ -21,7 +21,8 @@ actor StudyDatabase {
                                      appropriateFor: nil, create: true)
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments
-            let folder = args.contains("-EchoAIError") ? "EchoMind-ErrorTest"
+            let folder = AdviceDeployment.live ? "EchoMind-DeepSeekLiveTest"
+                : args.contains("-EchoAIError") ? "EchoMind-ErrorTest"
                 : args.contains("-EchoCourseFlow") ? "EchoMind-CourseTest"
                 : args.contains("-EchoPhotoTest") ? "EchoMind-PhotoTest" : "EchoMind"
             #else
@@ -91,6 +92,9 @@ final class StudyData {
         guard UIApplication.shared.isProtectedDataAvailable else { lock(); return }
         let id = UUID()
         generation = id
+        #if DEBUG && targetEnvironment(simulator)
+        if AdviceDeployment.live { await AdviceAccess.shared.prepareLiveAccount() }
+        #endif
         let key = day()
         if page?.day != key { page = nil }
         loading = true

@@ -24,7 +24,7 @@ struct SettingsPage: View {
                         SettingsLabel(title:"关于与许可",subtitle:"课程版 " + LicensesPage.version,icon:"info.circle")
                     }.accessibilityIdentifier("settings.about")
                 } footer: {
-                    Text("离线阅读、查词与复习无需联网。仅在你主动测试连接或授权后发起辨义时访问同济平台。")
+                    Text("离线阅读、查词与复习无需联网。仅在你主动测试连接或授权后发起辨义时访问DeepSeek 官方平台。")
                 }.listRowBackground(Theme.surface)
             }
             .scrollContentBackground(.hidden).paperPage()

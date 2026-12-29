@@ -150,9 +150,19 @@ final class LaunchTests: XCTestCase {
     // Separate empty store, actual controls and real bundled dictionary, no preseeded scores.
     @MainActor
     func testD114LearningJourney() throws {
+        try journey(live:false)
+    }
+
+    @MainActor
+    func testDeepSeekLive() throws {
+        try journey(live:true)
+    }
+
+    @MainActor
+    private func journey(live:Bool) throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-EchoUITestStableFrames","-EchoCourseFlow"]
+        app.launchArguments = ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-EchoUITestStableFrames",live ? "-EchoDeepSeekLive":"-EchoCourseFlow"]
         app.launch()
         let bar = app.tabBars.firstMatch
         func capture(_ name:String) {
@@ -183,7 +193,10 @@ final class LaunchTests: XCTestCase {
             if file == "19-shore" {
                 XCTAssertTrue(send.wait(for:\.isHittable,toEqual:true,timeout:25))
                 XCTAssertTrue(send.label.contains("同意"))
-                capture("32-consent")
+                if live {
+                    XCTAssertTrue(app.staticTexts["advice.live"].waitForExistence(timeout:12))
+                    capture("41-liveconsent")
+                } else { capture("32-consent") }
                 press("继续本地选择")
                 XCTAssertTrue(send.wait(for:\.exists,toEqual:false,timeout:15))
                 press("lookup.advice")
@@ -195,7 +208,12 @@ final class LaunchTests: XCTestCase {
             }
             let result = app.staticTexts["advice.recommend"]
             XCTAssertTrue(result.waitForExistence(timeout:25))
-            XCTAssertTrue(result.label.contains(file == "19-shore" ? "of the river":"to deposit cash"))
+            if live {
+                XCTAssertTrue(result.label.contains(file == "19-shore" ? "建议第 1 项":"建议第 2 项"))
+                capture(file == "19-shore" ? "42-liveshore":"43-livemoney")
+            } else {
+                XCTAssertTrue(result.label.contains(file == "19-shore" ? "of the river":"to deposit cash"))
+            }
             XCTAssertFalse(app.buttons["lookup.confirm"].isEnabled)
             capture(file == "19-shore" ? "33-shoreai":"35-moneyai")
             if file == "19-shore" {
@@ -214,7 +232,7 @@ final class LaunchTests: XCTestCase {
         tab("生词")
         XCTAssertTrue(app.buttons["word.open"].firstMatch.waitForExistence(timeout:15))
         XCTAssertEqual(app.buttons.matching(identifier:"word.open").count,2)
-        capture("21-senses")
+        capture(live ? "44-livecards":"21-senses")
         tab("复习")
         press("review.start")
         press("review.option.1")
@@ -267,6 +285,15 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(revoked.waitForExistence(timeout:20))
         XCTAssertFalse(app.buttons["advice.revoke"].exists)
         capture("37-revoked")
+        if live {
+            press("advice.clear")
+            let clear = app.alerts.firstMatch.buttons.matching(identifier:"advice.confirmClear").firstMatch
+            XCTAssertTrue(clear.wait(for:\.isHittable,toEqual:true,timeout:15))
+            clear.tap()
+            XCTAssertTrue(app.staticTexts["advice.cleared"].waitForExistence(timeout:15))
+            XCTAssertFalse(app.buttons["advice.clear"].exists)
+            capture("45-liveclear")
+        }
         app.terminate()
         app.launch()
         tab("生词")
@@ -320,7 +347,7 @@ final class LaunchTests: XCTestCase {
         press("advice.send")
         let note = app.staticTexts["advice.failure"]
         XCTAssertTrue(note.waitForExistence(timeout:25))
-        XCTAssertTrue(note.label.contains("校园网"))
+        XCTAssertTrue(note.label.contains("访问受限"))
         XCTAssertFalse(app.buttons["lookup.confirm"].isEnabled)
         capture("38-failure")
         press("sense.bank%1:17:01::")

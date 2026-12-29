@@ -64,7 +64,32 @@ struct AdviceVault {
         return value
     }
 
-    static let device = system(account:"tongji")
+    static let device: AdviceVault = {
+        #if DEBUG && targetEnvironment(simulator)
+        if AdviceDeployment.live {
+            // Bind the test account to this disposable app installation, never to a user account.
+            let install = URL(fileURLWithPath:NSHomeDirectory()).lastPathComponent
+            return system(account:"deepseek-live-" + install)
+        }
+        #endif
+        return system(account:"deepseek")
+    }()
+
+    #if DEBUG && targetEnvironment(simulator)
+    static func consumeLiveFile(in support:URL) throws -> String? {
+        let file = support.appendingPathComponent("echomind-live.key")
+        let fm = FileManager.default
+        guard fm.fileExists(atPath:file.path) else { return nil }
+        let attrs = try fm.attributesOfItem(atPath:file.path)
+        guard attrs[.type] as? FileAttributeType == .typeRegular else { throw Failure.inaccessible }
+        let count = (attrs[.size] as? NSNumber)?.intValue ?? 0
+        let data = (1...260).contains(count) ? try? Data(contentsOf:file) : nil
+        try fm.removeItem(at:file)
+        guard let data,let text = String(data:data,encoding:.ascii),
+              let token = clean(text) else { throw Failure.inaccessible }
+        return token
+    }
+    #endif
 
     static func system(account:String) -> AdviceVault {
         AdviceVault(fetch:{
@@ -100,7 +125,7 @@ struct AdviceVault {
         guard let bundle = Bundle.main.bundleIdentifier else { throw Failure.inaccessible }
         return [
             kSecClass as String:kSecClassGenericPassword,
-            kSecAttrService as String:bundle + ".tongji.byok",
+            kSecAttrService as String:bundle + ".deepseek.byok",
             kSecAttrAccount as String:account,
             kSecAttrSynchronizable as String:false
         ]
@@ -108,6 +133,16 @@ struct AdviceVault {
 }
 
 struct AdviceDeployment: Sendable {
+    #if DEBUG && targetEnvironment(simulator)
+    static func acceptsLive(_ args:[String],bundle:String?) -> Bool {
+        bundle == "app.echomind.course.test" && args.contains("-EchoDeepSeekLive")
+          && !args.contains("-EchoCourseFlow") && !args.contains("-EchoAIError") && !args.contains("-EchoPhotoTest")
+    }
+    static let live = acceptsLive(ProcessInfo.processInfo.arguments,bundle:Bundle.main.bundleIdentifier)
+    #else
+    static let live = false
+    #endif
+
     static let approved: Self? = {
         #if DEBUG && targetEnvironment(simulator)
         if AdviceReplay.enabled {
@@ -116,8 +151,8 @@ struct AdviceDeployment: Sendable {
             }
         }
         #endif
-        return URL(string:"https://agi.tongji.edu.cn/v1/chat/completions").map {
-            Self(url:$0,notice:"tj-byok-v1")
+        return URL(string:"https://api.deepseek.com/chat/completions").map {
+            Self(url:$0,notice:"deepseek-byok-v1")
         }
     }()
 
@@ -128,7 +163,7 @@ struct AdviceDeployment: Sendable {
         #if DEBUG && targetEnvironment(simulator)
         if replay { return AdviceReplay.enabled && url.absoluteString == "https://echo-replay.invalid/v1/chat/completions" }
         #endif
-        return notice == "tj-byok-v1" && url.absoluteString == "https://agi.tongji.edu.cn/v1/chat/completions"
+        return notice == "deepseek-byok-v1" && url.absoluteString == "https://api.deepseek.com/chat/completions"
     }
 
     @MainActor func session() -> String? {
@@ -226,6 +261,24 @@ final class AdviceAccess {
     }
 
     func clearKey() async { await changeKey(nil) }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private var startedLive = false
+    func prepareLiveAccount() async {
+        guard AdviceDeployment.live,!startedLive else { return }
+        startedLive = true
+        do {
+            let support = try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,
+                                                      appropriateFor:nil,create:true)
+            guard let token = try AdviceVault.consumeLiveFile(in:support) else { return }
+            await reload()
+            await saveKey(token)
+            if keyError != nil { invalidateSession() }
+        } catch {
+            invalidateSession()
+        }
+    }
+    #endif
 
     private func changeKey(_ token:String?) async {
         guard !busy,AdviceDeployment.approved?.replay != true else { return }

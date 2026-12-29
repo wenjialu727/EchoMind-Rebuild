@@ -1,0 +1,56 @@
+name: EchoMind official API acceptance
+"on":
+  workflow_dispatch:
+    inputs:
+      approved:
+        description: "I checked Actions usage, spending limits and storage for this run"
+        type: boolean
+        default: false
+        required: true
+      revision:
+        description: "Reviewed full commit SHA, two public D114 live calls only"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: echomind-official
+  cancel-in-progress: false
+jobs:
+  simulator:
+    if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && inputs.approved == true && github.sha == inputs.revision && github.run_attempt == 1
+    environment: echomind-live
+    timeout-minutes: 85
+    runs-on: macos-26-intel
+    env:
+      LAYOUT: regular
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Debug build, XCTest and navigation evidence
+        run: bash Tools/ios.sh test
+      - name: Release compile without simulator boot
+        run: bash Tools/ios.sh release
+      - name: Live D114 only on a fresh simulator
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: bash Tools/live.sh
+      - name: Save allowlisted simulator evidence
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: simulator-regular-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 2
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            artifacts/ios/evidence/revision.txt
+            artifacts/ios/evidence/status.txt
+            artifacts/ios/evidence/summary.json
+            artifacts/ios/evidence/tests.json
+            artifacts/ios/evidence/screens/*.png
+            artifacts/ios/evidence/navigation.mov
+            artifacts/ios/evidence/live.mov
+            artifacts/ios/evidence/live.json
+            artifacts/ios/evidence/SHA256SUMS.txt

@@ -154,14 +154,14 @@ class BuildContract(unittest.TestCase):
         self.assertIn("CODE_SIGNING_ALLOWED=YES",script)
         self.assertIn("testBYOKSystemKeychain",(IOS/"AppTests/AdviceTests.swift").read_text("utf8"))
 
-    def test_tongji_byok(self):
+    def test_official_byok(self):
         app = ROOT/"iOS/App"
         sources = "\n".join(f.read_text("utf8") for f in app.glob("*.swift"))
-        for token in ("https://agi.tongji.edu.cn/v1/chat/completions", "SecItemAdd", "SecItemDelete",
+        for token in ("https://api.deepseek.com/chat/completions", "SecItemAdd", "SecItemDelete",
                       "kSecAttrAccessibleWhenUnlockedThisDeviceOnly","SecureField","advice.test",
-                      "advice.clear","willPerformHTTPRedirection","DeepSeek-V4.1-Flash"):
+                      "advice.clear","willPerformHTTPRedirection","deepseek-flash"):
             self.assertIn(token,sources,token)
-        for token in ("TONGJI_API_KEY","ECHO_TONGJI_DEMO","127.0.0.1:18443"):
+        for token in ("agi.tongji.edu.cn","TONGJI_API_KEY","ECHO_TONGJI_DEMO","127.0.0.1:18443"):
             self.assertNotIn(token,sources,token)
         self.assertNotIn("ECHO_TONGJI_DEMO",(ROOT/"iOS/project.yml").read_text("utf8"))
 
