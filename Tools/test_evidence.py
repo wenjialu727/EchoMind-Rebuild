@@ -8,14 +8,20 @@ from verify_evidence import check_results
 
 class EvidenceTests(unittest.TestCase):
     def setUp(self):
-        self.summary = {"result": "Passed", "passedTests": 49, "failedTests": 0, "skippedTests": 0}
+        self.summary = {"result": "Passed", "passedTests": 56, "failedTests": 0, "skippedTests": 0}
         names = [f"testW{i:02d}Rule()" for i in range(1, 17)]
         names += ["testFourTabsAndReturn()", "testBundleResourcesAndCore()", "testTabOrderAndReviewProjection()"]
         names += ["testLongArticleAndHistoricalMarks", "testEnglishBoundaries", "testLookupForms", "testMigrationRejectsUnknownHistory", "testMissingOrCorruptStoreIsNotReset", "testFailedMigrationPreservesOriginal", "testLastSlotAndRollback", "testRealDictionary", "testLongTextReflow"]
         names += ["testCropAndRetry","testSeekGeneration","testProxyPrivacy","testProxyBudgetAndMapping","testProxyLifecycle","testVisionPrintedEnglish","testLocalPlayer","testProxyIsolation","testVoiceActions"]
+        names += ["testInstallDecision","testInterruptedInstall","testSharedDailyCounts","testLedgerDay","testPublishedStoreReopen","testPartialReadRecovery","testDamagedSchemaPreserved"]
         names += [f"testExtra{i}()" for i in range(12)]
         self.cases = [{"name": n, "nodeType": "Test Case", "result": "Passed"} for n in names]
         self.tree = {"testNodes": [{"children": self.cases}]}
+
+    def test_s10(self):
+        self.cases[43]["name"] = "unrelated"
+        with self.assertRaises(ValueError):
+            check_results(self.summary, self.tree)
 
     def test_s02(self):
         self.cases[33]["name"] = "unrelated"

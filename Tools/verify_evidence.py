@@ -18,8 +18,8 @@ def nodes(value):
 
 def check_results(summary, tree):
     if (summary.get("result") != "Passed" or summary.get("failedTests") != 0
-            or summary.get("skippedTests") != 0 or summary.get("passedTests", 0) < 49):
-        raise ValueError("Expected at least 49 tests including S02")
+            or summary.get("skippedTests") != 0 or summary.get("passedTests", 0) < 56):
+        raise ValueError("Expected at least 56 tests including S10")
     cases = [x for x in nodes(tree) if x.get("nodeType") == "Test Case"]
     if len(cases) != summary["passedTests"] or any(c.get("result") != "Passed" for c in cases):
         raise ValueError("Test tree does not match the summary")
@@ -27,7 +27,8 @@ def check_results(summary, tree):
     ids = sorted(m[1] for name in names if (m := re.search(r"testW(\d\d)", name)))
     if ids != [f"{i:02d}" for i in range(1, 17)]:
         raise ValueError("Missing or repeated W case")
-    for name in ("testCropAndRetry","testSeekGeneration","testProxyPrivacy","testProxyBudgetAndMapping","testProxyLifecycle","testVisionPrintedEnglish","testLocalPlayer","testProxyIsolation","testVoiceActions",
+    for name in ("testInstallDecision","testInterruptedInstall","testSharedDailyCounts","testLedgerDay","testPublishedStoreReopen","testPartialReadRecovery","testDamagedSchemaPreserved",
+                 "testCropAndRetry","testSeekGeneration","testProxyPrivacy","testProxyBudgetAndMapping","testProxyLifecycle","testVisionPrintedEnglish","testLocalPlayer","testProxyIsolation","testVoiceActions",
                  "testLongArticleAndHistoricalMarks", "testEnglishBoundaries", "testLookupForms", "testMigrationRejectsUnknownHistory", "testMissingOrCorruptStoreIsNotReset", "testFailedMigrationPreservesOriginal", "testLastSlotAndRollback", "testRealDictionary", "testLongTextReflow", "testFourTabsAndReturn", "testBundleResourcesAndCore", "testTabOrderAndReviewProjection"):
         if sum(n.endswith(name) for n in names) != 1:
             raise ValueError(f"Expected one {name}")

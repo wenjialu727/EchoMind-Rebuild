@@ -41,6 +41,8 @@ enum SectionID: String, CaseIterable, Hashable {
 }
 
 private struct RootTabs: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var data = StudyData()
     @State private var selected = SectionID.today
 
     var body: some View {
@@ -50,22 +52,8 @@ private struct RootTabs: View {
                     switch section {
                     case .today:
                         TodayPage { selected = .library }
-                    case .library:
-                        ScrollView {
-                            ReadingCard().padding(20)
-                        }
-                        .paperPage()
-                        .navigationTitle(section.title)
-                    case .words:
-                        EmptyPage(section: section, title: "还没有生词",
-                                  detail: "收藏的词义和原句会在这里一起显示。", action: "去材料") {
-                            selected = .library
-                        }
-                    case .review:
-                        EmptyPage(section: section, title: "从第一个词义开始",
-                                  detail: "有了学习卡，就能结合原句复习。", action: "去阅读") {
-                            selected = .library
-                        }
+                    case .library, .words, .review:
+                        CollectionPage(section: section) { selected = .library }
                     }
                 }
                 .tabItem {
@@ -74,6 +62,23 @@ private struct RootTabs: View {
                 }
                 .tag(section)
             }
+        }
+        .environment(data)
+        .task { await data.refresh() }
+        .onChange(of: phase) { _, next in
+            if next == .active { data.retry() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+            data.lock()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            data.retry()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            data.retry()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            data.retry()
         }
     }
 }

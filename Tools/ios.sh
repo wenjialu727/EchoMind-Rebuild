@@ -74,6 +74,7 @@ echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $out/xco
 unzip -q "$out/xcodegen.zip" -d "$out"
 python3 Tools/build_lexicon.py --fetch --cache "$out/sources"
 python3 Tools/test_storage.py
+python3 Tools/test_shared.py
 python3 Tools/test_lexicon.py
 "$out/xcodegen/bin/xcodegen" generate --spec iOS/project.yml
 mkdir -p "$(dirname "$lock")"

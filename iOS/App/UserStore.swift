@@ -49,7 +49,40 @@ struct UserStore: Sendable {
             }
             try migrator.migrate(queue)
         }
+        // Compare only schema metadata, never scan the user's whole database at launch.
+        let reference = try DatabaseQueue()
+        try reference.write { try $0.execute(sql: sql) }
+        let expected = try reference.read { try Self.schema($0) }
+        let actual = try queue.read { try Self.schema($0) }
+        guard expected == actual else { throw Failure.invalidSchema }
         self.queue = queue
+    }
+
+    private static func schema(_ db: Database) throws -> [String] {
+        try String.fetchAll(db, sql: """
+            SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'
+                AND name <> 'grdb_migrations' ORDER BY type, name
+            """).map { $0.replacingOccurrences(of: "\r\n", with: "\n") }
+    }
+
+    static func installed(in root: URL) throws -> UserStore {
+        let layout = StoreLayout(root: root)
+        let file = try layout.prepare(available: {
+            let attrs = try FileManager.default.attributesOfFileSystem(forPath: root.path)
+            return (attrs[.systemFreeSize] as? NSNumber)?.int64Value
+        }) { candidate in
+            let initial = try UserStore(file: candidate, allowCreation: true)
+            try initial.queue.close()
+            let verified = try UserStore(file: candidate)
+            try verified.queue.read { db in
+                guard try String.fetchAll(db, sql: "PRAGMA integrity_check") == ["ok"],
+                      try Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil else {
+                    throw Failure.invalidSchema
+                }
+            }
+            try verified.queue.close()
+        }
+        return try UserStore(file: file)
     }
 
     private static func validate(_ db: Database) throws {

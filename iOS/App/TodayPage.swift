@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TodayPage: View {
     @ScaledMetric(relativeTo: .title2) private var wordmark: CGFloat = 26
+    @Environment(StudyData.self) private var data
     @State private var settings = false
     let openLibrary: () -> Void
 
@@ -38,40 +39,67 @@ struct TodayPage: View {
                     }
                     .foregroundStyle(Theme.blue)
                 }
-                ReadingCard()
-                Text("今日复习").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "bookmark")
-                            .font(.title3).foregroundStyle(Theme.blue)
-                            .frame(width: 42, height: 42)
-                            .background(Theme.selection, in: RoundedRectangle(cornerRadius: 12))
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("从第一个词义开始").font(.headline)
-                            Text("收藏后，就能结合原句复习。").font(.subheadline)
-                                .foregroundStyle(Theme.secondary)
+                if let page = data.page {
+                    if page.draft == true {
+                        Label("有未完成的导入草稿", systemImage: "doc.text")
+                    } else if page.draft == nil { DataNotice(message: "草稿暂时无法读取") }
+                    if let recent = page.recent {
+                        if recent.isEmpty {
+                            if page.library?.isEmpty == true { ReadingCard() }
+                            else if page.library == nil { DataNotice(message: "材料暂时无法读取") }
+                            else { Text("暂无学习中的材料").foregroundStyle(Theme.secondary) }
+                        } else {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                LazyHStack(spacing: 12) {
+                                    ForEach(recent) { MaterialRow(item: $0).frame(width: 280) }
+                                }
+                            }
                         }
-                    }
-                    Button(action: openLibrary) {
-                        Text("去材料")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .foregroundStyle(Theme.onBlue)
-                            .background(Theme.blue, in: RoundedRectangle(cornerRadius: 15))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("today.library")
+                    } else { DataNotice(message: "最近材料暂时无法读取") }
+                    Text("今日复习").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    if let daily = page.daily {
+                        if daily.total == 0 && daily.completed == 0 { emptyReview }
+                        else { DailyCard(value: daily) }
+                    } else { DataNotice(message: "复习任务暂时无法读取") }
+                } else {
+                    DataNotice(message: "正在读取学习数据")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(18)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
         }
         .paperPage()
+        .refreshable { await data.refresh() }
         .toolbar(.hidden, for: .navigationBar)
         .fullScreenCover(isPresented: $settings) { SettingsPage() }
+    }
+
+    private var emptyReview: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "bookmark")
+                    .font(.title3).foregroundStyle(Theme.blue)
+                    .frame(width: 42, height: 42)
+                    .background(Theme.selection, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("从第一个词义开始").font(.headline)
+                    Text("收藏后，就能结合原句复习。").font(.subheadline)
+                        .foregroundStyle(Theme.secondary)
+                }
+            }
+            Button(action: openLibrary) {
+                Text("去材料")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .foregroundStyle(Theme.onBlue)
+                    .background(Theme.blue, in: RoundedRectangle(cornerRadius: 15))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("today.library")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
     }
 }
 
