@@ -18,8 +18,8 @@ def nodes(value):
 
 def check_results(summary, tree):
     if (summary.get("result") != "Passed" or summary.get("failedTests") != 0
-            or summary.get("skippedTests") != 0 or summary.get("passedTests", 0) < 56):
-        raise ValueError("Expected at least 56 tests including S10")
+            or summary.get("skippedTests") != 0 or summary.get("passedTests", 0) < 64):
+        raise ValueError("Expected at least 64 tests including S11")
     cases = [x for x in nodes(tree) if x.get("nodeType") == "Test Case"]
     if len(cases) != summary["passedTests"] or any(c.get("result") != "Passed" for c in cases):
         raise ValueError("Test tree does not match the summary")
@@ -27,7 +27,8 @@ def check_results(summary, tree):
     ids = sorted(m[1] for name in names if (m := re.search(r"testW(\d\d)", name)))
     if ids != [f"{i:02d}" for i in range(1, 17)]:
         raise ValueError("Missing or repeated W case")
-    for name in ("testInstallDecision","testInterruptedInstall","testSharedDailyCounts","testLedgerDay","testPublishedStoreReopen","testPartialReadRecovery","testDamagedSchemaPreserved",
+    for name in ("testImportBounds","testGeneratedTitle","testTextMatch","testPasteSelection","testImportReplay","testDraftConflict","testDuplicateConfirmation","testImportFailureRecovery",
+                 "testInstallDecision","testInterruptedInstall","testSharedDailyCounts","testLedgerDay","testPublishedStoreReopen","testPartialReadRecovery","testDamagedSchemaPreserved",
                  "testCropAndRetry","testSeekGeneration","testProxyPrivacy","testProxyBudgetAndMapping","testProxyLifecycle","testVisionPrintedEnglish","testLocalPlayer","testProxyIsolation","testVoiceActions",
                  "testLongArticleAndHistoricalMarks", "testEnglishBoundaries", "testLookupForms", "testMigrationRejectsUnknownHistory", "testMissingOrCorruptStoreIsNotReset", "testFailedMigrationPreservesOriginal", "testLastSlotAndRollback", "testRealDictionary", "testLongTextReflow", "testFourTabsAndReturn", "testBundleResourcesAndCore", "testTabOrderAndReviewProjection"):
         if sum(n.endswith(name) for n in names) != 1:
@@ -38,7 +39,7 @@ def collect_screens(attachments, destination):
     manifest = json.loads((attachments / "manifest.json").read_text(encoding="utf-8"))
     destination.mkdir(exist_ok=True)
     files = set()
-    for label in ("01-today", "02-settings", "03-library", "04-words", "05-review", "06-reading", "07-printed"):
+    for label in ("01-today", "02-settings", "03-library", "04-words", "05-review", "06-reading", "07-printed", "08-text", "09-imported"):
         entries = [n for n in nodes(manifest) if "exportedFileName" in n and
                    any(label in str(n.get(k, "")) for k in ("suggestedHumanReadableName", "name", "exportedFileName"))]
         if len(entries) != 1:

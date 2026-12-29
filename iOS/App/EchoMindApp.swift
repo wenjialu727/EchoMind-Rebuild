@@ -42,6 +42,7 @@ enum SectionID: String, CaseIterable, Hashable {
 
 private struct RootTabs: View {
     @Environment(\.scenePhase) private var phase
+    @State private var flow = TextFlow()
     @State private var data = StudyData()
     @State private var selected = SectionID.today
 
@@ -63,10 +64,33 @@ private struct RootTabs: View {
                 .tag(section)
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if let saved = flow.notice {
+                HStack {
+                    Text("已保存到材料库")
+                    Button("查看") { flow.show(saved) }.frame(minHeight:44)
+                    Button { flow.notice = nil } label: {
+                        Image(systemName:"xmark").frame(width:44,height:44)
+                    }.accessibilityLabel("关闭提示")
+                }
+                .padding(.leading,16).background(Theme.surface,in:Capsule())
+                .task(id:saved.id) {
+                    try? await Task.sleep(for:.seconds(5))
+                    if !Task.isCancelled, flow.notice?.id == saved.id { flow.notice = nil }
+                }
+            }
+        }
+        .fullScreenCover(isPresented:$flow.presented) { TextImportPage() }
+        .confirmationDialog("新建材料",isPresented:$flow.menu,titleVisibility:.visible) {
+            Button("文本输入或粘贴") { flow.start() }
+            Button("取消",role:.cancel) {}
+        }
+        .environment(flow)
         .environment(data)
         .task { await data.refresh() }
         .onChange(of: phase) { _, next in
             if next == .active { data.retry() }
+            if next == .background { flow.background() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
             data.lock()

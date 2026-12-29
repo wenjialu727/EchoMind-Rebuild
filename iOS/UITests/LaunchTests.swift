@@ -45,5 +45,23 @@ final class LaunchTests: XCTestCase {
         app.buttons["sample.close"].tap()
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
         XCTAssertTrue(bar.buttons["今天"].isSelected)
+
+        let start = app.buttons["today.import"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        start.tap()
+        let body = app.textViews["import.body"]
+        XCTAssertTrue(body.waitForExistence(timeout: 20))
+        body.tap()
+        body.typeText("River bank")
+        let save = app.buttons["import.study"]
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        capture("08-text")
+        save.tap()
+        XCTAssertTrue(app.textViews["reader.text"].waitForExistence(timeout: 20))
+        app.buttons["import.close"].tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 15))
+        XCTAssertTrue(bar.buttons["今天"].isSelected)
+        XCTAssertTrue(app.staticTexts["River bank"].firstMatch.waitForExistence(timeout: 15))
+        capture("09-imported")
     }
 }

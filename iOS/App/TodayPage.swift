@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TodayPage: View {
     @ScaledMetric(relativeTo: .title2) private var wordmark: CGFloat = 26
+    @Environment(TextFlow.self) private var flow
     @Environment(StudyData.self) private var data
     @State private var settings = false
     let openLibrary: () -> Void
@@ -41,7 +42,7 @@ struct TodayPage: View {
                 }
                 if let page = data.page {
                     if page.draft == true {
-                        Label("有未完成的导入草稿", systemImage: "doc.text")
+                        Button { flow.start() } label: { Label("继续编辑草稿", systemImage: "doc.text") }.frame(minHeight:44)
                     } else if page.draft == nil { DataNotice(message: "草稿暂时无法读取") }
                     if let recent = page.recent {
                         if recent.isEmpty {
@@ -56,6 +57,11 @@ struct TodayPage: View {
                             }
                         }
                     } else { DataNotice(message: "最近材料暂时无法读取") }
+                    Button { flow.start() } label: {
+                        Label("文本输入或粘贴",systemImage:"doc.badge.plus")
+                            .frame(maxWidth:.infinity,minHeight:48)
+                            .background(Theme.surface,in:RoundedRectangle(cornerRadius:14))
+                    }.accessibilityIdentifier("today.import")
                     Text("今日复习").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     if let daily = page.daily {
                         if daily.total == 0 && daily.completed == 0 { emptyReview }

@@ -127,7 +127,9 @@ struct InteractiveReader: View {
     @State private var entries = [DictionaryEntry]()
     @State private var status = "正在查词…"
 
-    init(text: String) { index = ReadingIndex(text: text, material: "D114", version: 1) }
+    init(text: String, material: String = "D114", version: Int = 1) {
+        index = ReadingIndex(text: text, material: material, version: version)
+    }
 
     var body: some View {
         ReaderSurface(index: index, selection: Binding(get: { selected }, set: { next in

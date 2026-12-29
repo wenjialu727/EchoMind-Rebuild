@@ -1,13 +1,17 @@
 import SwiftUI
 import UIKit
 
-private actor StudyDatabase {
+actor StudyDatabase {
     static let shared = StudyDatabase()
     private var connection: UserStore?
 
     func close() { connection = nil }
 
     func read(day: String) throws -> PageSnapshot {
+        try access { try $0.readPage(day: day) }
+    }
+
+    func access<T: Sendable>(_ action: @Sendable (UserStore) throws -> T) throws -> T {
         do {
             let fm = FileManager.default
             let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
@@ -35,7 +39,7 @@ private actor StudyDatabase {
                 throw UserStore.Failure.missing
             }
             connection = store
-            return try store.readPage(day: day)
+            return try action(store)
         } catch {
             connection = nil
             throw error
@@ -149,6 +153,7 @@ struct DailyCard: View {
 }
 
 struct CollectionPage: View {
+    @Environment(TextFlow.self) private var flow
     @Environment(StudyData.self) private var data
     let section: SectionID
     let openLibrary: () -> Void
@@ -169,7 +174,7 @@ struct CollectionPage: View {
                             switch section {
                             case .library:
                                 if let draft = page.draft {
-                                    if draft { Label("有未完成的导入草稿", systemImage: "doc.text") }
+                                    if draft { Button { flow.start() } label: { Label("继续编辑草稿",systemImage:"doc.text") }.frame(minHeight:44) }
                                 } else { DataNotice(message: "草稿暂时无法读取") }
                                 if let items = page.library {
                                     if items.isEmpty { ReadingCard() }
@@ -198,6 +203,15 @@ struct CollectionPage: View {
             }
         }
         .paperPage().navigationTitle(section.title)
+        .toolbar {
+            if section == .library {
+                ToolbarItem(placement:.topBarTrailing) {
+                    Button { flow.menu = true } label: {
+                        Image(systemName:"plus").frame(width:44,height:44)
+                    }.accessibilityLabel("新建材料").accessibilityIdentifier("library.new")
+                }
+            }
+        }
         .refreshable { await data.refresh() }
     }
 }
