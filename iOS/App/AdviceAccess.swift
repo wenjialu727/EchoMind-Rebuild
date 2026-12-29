@@ -49,57 +49,90 @@ extension UserStore {
     }
 }
 
-/// A release must explicitly pin the reviewed destination and notice. No user-entered URL.
-struct AdviceDeployment: Sendable {
-    // A private simulator may reach only a locally trusted HTTPS relay.
-    static let course: Self? = URL(string:"https://127.0.0.1:18443/v1/disambiguations").map {
-        Self(url:$0,notice:"tj-d114-v1",recipient:"本机代理 → 同济大学人工智能服务平台",
-             region:"部署区域待校方确认",retentionAndTraining:"平台留存及训练政策待核实，仅限公开样句。禁止发送私人材料。",
-             cost:"消耗同济套餐积分，按模型用量结算。")
+/// Only the system Keychain contains a saved API key. The database stores consent, never credentials.
+@MainActor
+struct AdviceVault {
+    let fetch: () throws -> String?
+    let store: (String) throws -> Void
+    let remove: () throws -> Void
+
+    static func clean(_ raw:String) -> String? {
+        let value = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard value.hasPrefix("sk-"), (16...256).contains(value.utf8.count),
+              value.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") })
+        else { return nil }
+        return value
     }
+
+    static let device = AdviceVault(fetch:{
+        var query = try identity()
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item:CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary,&item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess,let data = item as? Data,
+              let text = String(data:data,encoding:.ascii),let token = clean(text) else { throw Failure.inaccessible }
+        return token
+    },store:{ key in
+        let query = try identity()
+        let attrs:[String:Any] = [
+            kSecValueData as String:Data(key.utf8),
+            kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        let status = SecItemUpdate(query as CFDictionary,attrs as CFDictionary)
+        if status == errSecItemNotFound {
+            let item = query.merging(attrs) { _,new in new }
+            guard SecItemAdd(item as CFDictionary,nil) == errSecSuccess else { throw Failure.inaccessible }
+        } else if status != errSecSuccess { throw Failure.inaccessible }
+    },remove:{
+        let query = try identity()
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.inaccessible }
+    })
+
+    private enum Failure:Error { case inaccessible }
+    private static func identity() throws -> [String:Any] {
+        guard let bundle = Bundle.main.bundleIdentifier else { throw Failure.inaccessible }
+        return [
+            kSecClass as String:kSecClassGenericPassword,
+            kSecAttrService as String:bundle + ".tongji.byok",
+            kSecAttrAccount as String:"tongji",
+            kSecAttrSynchronizable as String:false
+        ]
+    }
+}
+
+struct AdviceDeployment: Sendable {
     static let approved: Self? = {
         #if DEBUG && targetEnvironment(simulator)
         if AdviceReplay.enabled {
-            return URL(string:"https://echo-replay.invalid/v1/disambiguations").map {
-                Self(url:$0,notice:"replay-d114-v1",recipient:"测试回放",region:"模拟器本机",
-                     retentionAndTraining:"使用已核验的公开样文结果，不连接在线模型。",cost:"不发送数据，不消耗积分。")
+            return URL(string:"https://echo-replay.invalid/v1/chat/completions").map {
+                Self(url:$0,notice:"replay-d114-v1")
             }
         }
         #endif
-        #if DEBUG && targetEnvironment(simulator) && ECHO_TONGJI_DEMO
-        return course
-        #else
-        return nil
-        #endif
+        return URL(string:"https://agi.tongji.edu.cn/v1/chat/completions").map {
+            Self(url:$0,notice:"tj-byok-v1")
+        }
     }()
 
     var replay:Bool { notice == "replay-d114-v1" }
     let url: URL
-    let notice, recipient, region, retentionAndTraining, cost:String
-
+    let notice:String
     var verified:Bool {
-        url.scheme == "https" && url.host != nil && url.user == nil && url.password == nil &&
-        url.query == nil && url.fragment == nil && url.path == "/v1/disambiguations" &&
-        [notice,recipient,region,retentionAndTraining,cost].allSatisfy { !$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+        #if DEBUG && targetEnvironment(simulator)
+        if replay { return AdviceReplay.enabled && url.absoluteString == "https://echo-replay.invalid/v1/chat/completions" }
+        #endif
+        return notice == "tj-byok-v1" && url.absoluteString == "https://agi.tongji.edu.cn/v1/chat/completions"
     }
 
-    // Provision only the time-limited, endpoint-scoped token via an approved device channel.
-    func session() -> String? {
+    @MainActor func session() -> String? {
+        guard verified else { return nil }
         #if DEBUG && targetEnvironment(simulator)
-        if replay && AdviceReplay.enabled { return "replay-only" }
+        if replay { return "replay-only" }
         #endif
-        guard verified,let bundle = Bundle.main.bundleIdentifier else { return nil }
-        let query:[String:Any] = [
-            kSecClass as String:kSecClassGenericPassword, kSecAttrService as String:bundle + ".disambiguation",
-            kSecAttrAccount as String:notice, kSecReturnData as String:true, kSecMatchLimit as String:kSecMatchLimitOne,
-            kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary,&item) == errSecSuccess,
-              let data = item as? Data, let token = String(data:data,encoding:.ascii),
-              (43...128).contains(token.count),
-              token.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }) else { return nil }
-        return token
+        return try? AdviceVault.device.fetch()
     }
 }
 
@@ -115,6 +148,9 @@ final class AdviceAccess {
         try await StudyDatabase.shared.access { try $0.changeConsent(from:old,notice:version,grant:grant) }
     }
 
+    private let vault:AdviceVault
+    private(set) var hasKey = false
+    private(set) var keyError:String?
     private let read: @MainActor () async throws -> AdviceConsent
     private let write: @MainActor (AdviceConsent,String,Bool) async throws -> AdviceConsent
     private(set) var record: AdviceConsent?
@@ -124,7 +160,9 @@ final class AdviceAccess {
     @ObservationIgnored weak var reader: ReaderModel?
 
     init(read:@escaping @MainActor () async throws -> AdviceConsent,
-         write:@escaping @MainActor (AdviceConsent,String,Bool) async throws -> AdviceConsent) {
+         write:@escaping @MainActor (AdviceConsent,String,Bool) async throws -> AdviceConsent,
+         vault:AdviceVault = .device) {
+        self.vault = vault
         self.read = read
         self.write = write
     }
@@ -134,9 +172,9 @@ final class AdviceAccess {
     }
 
     var serviceLabel: String {
-        if blockedSession { return "会话已失效" }
+        if blockedSession { return "请更换 API Key" }
         guard AdviceDeployment.approved?.verified == true else { return "未启用" }
-        return AdviceDeployment.approved?.replay == true ? "测试回放" : "按需连接"
+        return AdviceDeployment.approved?.replay == true ? "测试回放" : (hasKey ? "已配置" : "未配置")
     }
 
     var consentLabel: String {
@@ -154,12 +192,64 @@ final class AdviceAccess {
     }
 
     func reload() async {
-        guard !busy && !revocationFailed else { return }
+        guard !busy && (!revocationFailed || record == nil) else { return }
         busy = true
         defer { busy = false }
         let next = try? await read()
         if record != next { reader?.cancelAdvice() }
         record = next
+        if next?.granted == false { revocationFailed = false }
+        refreshKey()
+    }
+
+    private func refreshKey() {
+        guard AdviceDeployment.approved?.replay != true else { return }
+        do {
+            hasKey = try vault.fetch() != nil
+            keyError = nil
+        } catch {
+            hasKey = false
+            keyError = "无法读取钥匙串，请解锁设备后重试。"
+        }
+    }
+
+    func saveKey(_ raw:String) async {
+        guard let key = AdviceVault.clean(raw) else {
+            keyError = "请检查 API Key 的长度、前缀和空格。"
+            return
+        }
+        await changeKey(key)
+    }
+
+    func clearKey() async { await changeKey(nil) }
+
+    private func changeKey(_ token:String?) async {
+        guard !busy,AdviceDeployment.approved?.replay != true else { return }
+        busy = true
+        defer { busy = false }
+        reader?.cancelAdvice()
+        // A crash between operations must never let a replacement credential inherit consent.
+        do {
+            guard let old = record else { throw URLError(.cannotOpenFile) }
+            if old.granted {
+                record = try await write(old,old.notice,false)
+            }
+            revocationFailed = false
+        } catch {
+            revocationFailed = true
+            keyError = "授权记录更新失败，请重试。"
+            if token != nil { return }
+        }
+        do {
+            if let token { try vault.store(token) } else { try vault.remove() }
+            guard try vault.fetch() == token else { throw URLError(.cannotWriteToFile) }
+            hasKey = token != nil
+            blockedSession = false
+            if !revocationFailed { keyError = nil }
+        } catch {
+            refreshKey()
+            keyError = token == nil ? "未能确认清除，请重试。" : "保存失败，请检查设备钥匙串。"
+        }
     }
 
     func grant(_ version:String,expected:AdviceConsent) async {

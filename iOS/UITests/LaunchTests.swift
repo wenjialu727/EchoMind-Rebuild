@@ -29,12 +29,16 @@ final class LaunchTests: XCTestCase {
         app.buttons["settings.open"].tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
         capture("02-settings")
-        for (key,title,file) in [("settings.device","本机数据说明","27-device"),("settings.about","关于与许可","28-licenses")] {
+        for (key,title,file) in [("advice.settings","AI 与隐私","40-byok"),("settings.device","本机数据说明","27-device"),("settings.about","关于与许可","28-licenses")] {
             let link = app.descendants(matching:.any).matching(identifier:key).firstMatch
             XCTAssertTrue(link.waitForExistence(timeout:12))
             link.tap()
             let nav = app.navigationBars[title]
             XCTAssertTrue(nav.waitForExistence(timeout:12))
+            if file == "40-byok" {
+                XCTAssertTrue(app.secureTextFields["advice.key"].waitForExistence(timeout:12))
+                XCTAssertTrue(app.buttons["advice.test"].exists)
+            }
             capture(file)
             nav.buttons.firstMatch.tap()
             XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout:12))
@@ -174,8 +178,8 @@ final class LaunchTests: XCTestCase {
             tapBank(text, options)
             press("lookup.advice")
             let send = app.buttons["advice.send"]
-            XCTAssertTrue(send.wait(for:\.isHittable,toEqual:true,timeout:25))
             if file == "19-shore" {
+                XCTAssertTrue(send.wait(for:\.isHittable,toEqual:true,timeout:25))
                 XCTAssertTrue(send.label.contains("同意"))
                 capture("32-consent")
                 press("继续本地选择")
@@ -183,10 +187,10 @@ final class LaunchTests: XCTestCase {
                 press("lookup.advice")
                 XCTAssertTrue(send.wait(for:\.isHittable,toEqual:true,timeout:25))
                 XCTAssertTrue(send.label.contains("同意"))
+                send.tap()
             } else {
-                XCTAssertFalse(send.label.contains("同意"))
+                XCTAssertFalse(send.exists)
             }
-            send.tap()
             let result = app.staticTexts["advice.recommend"]
             XCTAssertTrue(result.waitForExistence(timeout:25))
             XCTAssertTrue(result.label.contains(file == "19-shore" ? "of the river":"to deposit cash"))

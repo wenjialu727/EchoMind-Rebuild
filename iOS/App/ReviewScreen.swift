@@ -41,7 +41,7 @@ struct ReviewPanel: View {
                         .font(.subheadline)
                 }
                 if page.active || page.remaining > 0 {
-                    ReviewButton(title:page.active ? "继续复习" : "开始复习",id:"review.start") {
+                    ReviewButton(title:page.actionTitle,id:"review.start") {
                         data.reviewing = ReviewRoute(entry:entry,results:false)
                     }
                 } else {
@@ -231,7 +231,7 @@ struct ReviewScreen: View {
                     if q.day != page.day {
                         Text("\(q.day) · 只读反馈").font(.headline)
                     } else {
-                        Text((q.fresh ? "新学" : "到期") + " · 今日已完成 \(page.totals.completed)")
+                        Text((q.fresh ? "新学" : "到期") + " · 今日已完成 \(page.totals.completed)/\(page.totals.completed + page.remaining)")
                             .foregroundStyle(Theme.secondary)
                     }
                     if q.redo { Text("订正仅一次，不改变首答和复习日期。").font(.subheadline) }
@@ -395,7 +395,7 @@ struct ReviewScreen: View {
         .safeAreaInset(edge:.bottom) {
             Group {
                 if page.active || page.remaining > 0 {
-                    ReviewButton(title:page.active ? "继续复习" : "学习剩余任务",id:"review.start") { perform(.start) }
+                    ReviewButton(title:page.actionTitle,id:"review.start") { perform(.start) }
                 } else {
                     ReviewButton(title:"完成",id:"review.done") { dismiss() }
                 }

@@ -1,8 +1,7 @@
 import Foundation
 
-/// No production destination or credentials until deployment and consent are approved.
+/// Fixed Tongji destination. The URLProtocol override is only for isolated debug tests.
 enum ProxyTransport {
-    static let endpoint = AdviceDeployment.approved?.url
     enum Failure: Error { case invalid, oversized, unavailable, rejected(Int,String) }
 
     static func configuration() -> URLSessionConfiguration {
@@ -12,8 +11,8 @@ enum ProxyTransport {
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.timeoutIntervalForResource = 12
-        config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 8
+        config.timeoutIntervalForRequest = 8
         config.waitsForConnectivity = false
         return config
     }
@@ -21,7 +20,7 @@ enum ProxyTransport {
     static func accepts(_ status: Int, type: String?, encoding: String?, count: Int, charset:String? = nil) -> Bool {
         status == 200 && type?.lowercased() == "application/json"
             && (charset == nil || charset?.lowercased() == "utf-8")
-            && (encoding == nil || encoding?.lowercased() == "identity") && (1...4096).contains(count)
+            && (encoding == nil || encoding?.lowercased() == "identity") && (1...32768).contains(count)
     }
 
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -34,10 +33,10 @@ enum ProxyTransport {
 
     #if DEBUG
     static func probe(_ packet: AdvicePacket, interceptor: URLProtocol.Type) async throws -> Data {
-        guard let url = URL(string: "https://example.invalid/v1/disambiguations") else { throw Failure.unavailable }
+        guard let url = URL(string: "https://example.invalid/v1/chat/completions") else { throw Failure.unavailable }
         let config = configuration()
         config.protocolClasses = [interceptor]
-        return try await send(packet,to:url,config:config,token:"fixture",notice:"fixture")
+        return try await send(packet,to:url,config:config,token:"fixture",replay:false)
     }
     #endif
 
@@ -49,23 +48,44 @@ enum ProxyTransport {
               let reader = AdviceAccess.shared.reader, reader.advising,
               reader.adviceSnapshot(id:packet.original.requestID,generation:packet.original.consentRevision) == packet.original,
               let token = site.session() else { throw Failure.unavailable }
-        return try await send(packet,to:site.url,config:configuration(),token:token,notice:site.notice)
+        return try await dispatch(packet,site:site,key:token)
     }
 
-    private static func send(_ packet:AdvicePacket,to url:URL,config:URLSessionConfiguration,
-                             token:String,notice:String) async throws -> Data {
+    @MainActor static func testConnection(key:String) async throws {
+        try Task.checkCancellation()
+        guard let site = AdviceDeployment.approved,site.verified else { throw Failure.unavailable }
+        _ = try await dispatch(nil,site:site,key:key)
+    }
+
+    @MainActor private static func dispatch(_ packet:AdvicePacket?,site:AdviceDeployment,key:String) async throws -> Data {
+        guard !key.isEmpty, key.utf8.count <= 512, key.utf8.allSatisfy({ (33...126).contains($0) }) else {
+            throw Failure.invalid
+        }
+        if site.replay {
+            #if DEBUG && targetEnvironment(simulator)
+            guard AdviceReplay.enabled, key == "replay-only",
+                  site.url.absoluteString == "https://echo-replay.invalid/v1/chat/completions" else { throw Failure.unavailable }
+            #else
+            throw Failure.unavailable
+            #endif
+        } else {
+            guard site.url.absoluteString == TongjiClient.endpoint, site.notice == "tj-byok-v1" else { throw Failure.unavailable }
+        }
+        return try await send(packet,to:site.url,config:configuration(),token:key,replay:site.replay)
+    }
+
+    private static func send(_ packet:AdvicePacket?,to url:URL,config:URLSessionConfiguration,
+                             token:String,replay:Bool) async throws -> Data {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.httpBody = packet.body
+        request.httpBody = try TongjiClient.body(packet)
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        request.setValue(notice, forHTTPHeaderField: "X-Notice-Version")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         #if DEBUG && targetEnvironment(simulator)
-        if notice == "replay-d114-v1" {
+        if replay {
             config.protocolClasses = [AdviceReplay.self]
-            request.setValue(packet.original.requestID,forHTTPHeaderField:"X-Replay-ID")
-            request.setValue(try AdviceReplay.sample(packet),forHTTPHeaderField:"X-Replay-Sample")
+            request.setValue(try packet.map(AdviceReplay.sample) ?? "check",forHTTPHeaderField:"X-Replay-Sample")
         }
         #endif
         let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
@@ -73,26 +93,23 @@ enum ProxyTransport {
         try Task.checkCancellation()
         let (stream,response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse, http.url == url,
-              [200,400,401,403,409,413,415,429,502,503,504].contains(http.statusCode),
-              accepts(200, type: http.mimeType,
-                      encoding: http.value(forHTTPHeaderField: "Content-Encoding"), count: 1, charset:http.textEncodingName),
-              http.expectedContentLength <= 4096 else { throw Failure.invalid }
+              [200,400,401,402,403,408,413,415,429,500,502,503,504].contains(http.statusCode) else { throw Failure.invalid }
+        let status = http.statusCode == 408 ? 504 : http.statusCode
+        guard accepts(200,type:http.mimeType, encoding:http.value(forHTTPHeaderField:"Content-Encoding"),
+                      count:1,charset:http.textEncodingName), http.expectedContentLength <= 32768 else {
+            if status != 200 { throw Failure.rejected(status == 402 ? 429 : status,TongjiClient.refusal(status,data:Data())) }
+            throw Failure.invalid
+        }
         var result = Data()
         for try await byte in stream {
             try Task.checkCancellation()
-            guard result.count < 4096 else { throw Failure.oversized }
+            guard result.count < 32768 else { throw Failure.oversized }
             result.append(byte)
         }
-        guard !result.isEmpty else { throw Failure.invalid }
-        guard http.statusCode == 200 else {
-            struct Refusal: Decodable { let version:Int; let code:String; let requestId:String? }
-            let refusal = try? JSONDecoder().decode(Refusal.self,from:result)
-            guard let refusal,refusal.version == 1,
-                  refusal.requestId == nil || refusal.requestId == packet.original.requestID else {
-                throw Failure.invalid
-            }
-            throw Failure.rejected(http.statusCode,refusal.code)
+        try Task.checkCancellation()
+        guard status == 200 else {
+            throw Failure.rejected(status == 402 ? 429 : status,TongjiClient.refusal(status,data:result))
         }
-        return result
+        return try TongjiClient.normalize(result,packet:packet)
     }
 }

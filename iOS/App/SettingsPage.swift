@@ -24,7 +24,7 @@ struct SettingsPage: View {
                         SettingsLabel(title:"关于与许可",subtitle:"课程版 " + LicensesPage.version,icon:"info.circle")
                     }.accessibilityIdentifier("settings.about")
                 } footer: {
-                    Text("离线阅读、查词与复习无需联网。只有主动发起并授权的语境辨义才会使用网络。")
+                    Text("离线阅读、查词与复习无需联网。仅在你主动测试连接或授权后发起辨义时访问同济平台。")
                 }.listRowBackground(Theme.surface)
             }
             .scrollContentBackground(.hidden).paperPage()
@@ -84,7 +84,7 @@ private struct LicensesPage: View {
         List {
             Section("EchoMind · 课程版 " + Self.version) {
                 Text("离线词典 · WordNet 3.0 与中文开放词网")
-                Text("不上传整篇材料或学习记录。你可以在设置的 AI 与隐私中查看授权状态。")
+                Text("只发送当前原句、选词位置及词典候选，短文可能只有一句。你可以在设置的 AI 与隐私中查看授权状态。")
             }
             Section("资源与开源许可") {
                 ForEach(LicenseFile.allCases,id:\.rawValue) { file in

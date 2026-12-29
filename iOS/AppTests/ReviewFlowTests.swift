@@ -63,13 +63,16 @@ final class ReviewFlowTests: XCTestCase {
         try store.queue.write { db in
             try db.execute(sql:"UPDATE learning_card SET last_day='2025-12-30', due_day='2025-12-31', rotation=1 WHERE id='6'")
         }
+        XCTAssertEqual(try store.review(.summary,at:today).actionTitle,"开始复习")
         var page = try store.review(.start,at:today)
         for card in ["6","0","1","2","3","4"] {
             let q = try XCTUnwrap(page.quiz)
             XCTAssertEqual(q.card,card)
             XCTAssertNil(q.source)
             let reveal = try runStep(store,.reveal(q.token))
+            XCTAssertEqual(try store.review(.summary,at:today).actionTitle,"继续自评")
             let scored = try runStep(store,.answer(reveal.token,"known"))
+            XCTAssertEqual(try store.review(.summary,at:today).actionTitle,"继续查看反馈")
             page = try store.review(.next(scored.token),at:today)
         }
         XCTAssertNil(page.quiz)
@@ -82,6 +85,7 @@ final class ReviewFlowTests: XCTestCase {
 
     func testRecallRestoration() throws {
         let store = try fixture(1)
+        XCTAssertEqual(try store.review(.summary,at:today).actionTitle,"开始新学")
         let hidden = try runStep(store,.start)
         XCTAssertNil(hidden.meaning)
         XCTAssertThrowsError(try store.review(.answer(hidden.token,"known"),at:today))

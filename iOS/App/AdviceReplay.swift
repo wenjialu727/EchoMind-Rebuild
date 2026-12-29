@@ -24,22 +24,23 @@ final class AdviceReplay: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
     override func startLoading() {
         let failure = ProcessInfo.processInfo.arguments.contains("-EchoAIError")
-        guard Self.enabled, let url = request.url, url.absoluteString == "https://echo-replay.invalid/v1/disambiguations",
-              request.httpMethod == "POST", request.value(forHTTPHeaderField:"X-Notice-Version") == "replay-d114-v1",
+        guard Self.enabled, let url = request.url, url.absoluteString == "https://echo-replay.invalid/v1/chat/completions",
+              request.httpMethod == "POST", request.value(forHTTPHeaderField:"X-Notice-Version") == nil,
               request.value(forHTTPHeaderField:"Authorization") == "Bearer replay-only",
-              let id = request.value(forHTTPHeaderField:"X-Replay-ID"), UUID(uuidString:id) != nil,
-              let item = request.value(forHTTPHeaderField:"X-Replay-Sample"), ["c1","c2"].contains(item),
-              let response = HTTPURLResponse(url:url,statusCode:failure ? 503:200,httpVersion:nil,
+              let item = request.value(forHTTPHeaderField:"X-Replay-Sample"), ["c1","c2","check"].contains(item),
+              let response = HTTPURLResponse(url:url,statusCode:failure && item != "check" ? 403:200,httpVersion:nil,
                                               headerFields:["Content-Type":"application/json"]) else {
             client?.urlProtocol(self,didFailWithError:URLError(.badServerResponse))
             return
         }
-        var result:[String:Any] = ["version":1,"requestId":id]
-        if failure { result["code"] = "upstream_network" }
-        else {
-            result["status"] = "match"
-            result["candidateId"] = item
-            result["evidence"] = item == "c1" ? "of the river":"to deposit cash"
+        let result:[String:Any]
+        if failure && item != "check" {
+            result = ["error":["message":"当前网络环境不支持"]]
+        } else {
+            let evidence = item == "c1" ? "of the river":"to deposit cash"
+            let answer = item == "check" ? "OK" : #"{"status":"match","candidateId":"\#(item)","evidence":"\#(evidence)"}"#
+            result = ["model":TongjiClient.model, "choices":[["finish_reason":"stop",
+                      "message":["role":"assistant","content":answer]]]]
         }
         guard let bytes = try? JSONSerialization.data(withJSONObject:result) else {
             client?.urlProtocol(self,didFailWithError:URLError(.cannotDecodeContentData))

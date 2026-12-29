@@ -54,6 +54,7 @@ struct ReviewPage: Sendable {
     let errors: [ReviewMistake]
     let active, clockWarning: Bool
     let remaining: Int
+    let actionTitle: String
     let upcoming: String?
 }
 
@@ -371,8 +372,19 @@ private struct ReviewTransaction {
         } else { errors = [] }
         let warning = try Bool.fetchOne(db,sql:"SELECT EXISTS(SELECT 1 FROM learning_card WHERE last_day>?)",arguments:[now.day])
         let upcoming = try String.fetchOne(db,sql:"SELECT min(due_day) FROM learning_card WHERE paused=0 AND due_day>?",arguments:[now.day])
+        let (next, remaining) = try schedule(stats.used)
+        let last:String? = next?["last_day"]
+        let actionTitle:String
+        if let current {
+            if current.stage == "feedback" { actionTitle = "继续查看反馈" }
+            else if current.phase == "correction" { actionTitle = "继续订正" }
+            else if current.stage == "revealed" { actionTitle = "继续自评" }
+            else { actionTitle = "继续学习" }
+        } else {
+            actionTitle = last == nil ? "开始新学" : "开始复习"
+        }
         return ReviewPage(day:now.day,totals:stats,quiz:visible,errors:errors,active:active,clockWarning:warning == true,
-                          remaining:try schedule(stats.used).1,upcoming:upcoming)
+                          remaining:remaining,actionTitle:actionTitle,upcoming:upcoming)
     }
 
     func apply(_ action:ReviewAction) throws -> ReviewPage {

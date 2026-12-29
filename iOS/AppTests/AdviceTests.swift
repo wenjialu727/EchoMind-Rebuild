@@ -61,14 +61,56 @@ final class AdviceTests: XCTestCase {
         XCTAssertNotNil(model.choice)
         model.switchTo(nil)
         XCTAssertNil(model.adviceSnapshot(id:snapshot.requestID,generation:1))
-        let course = AdviceDeployment.course
-        XCTAssertTrue(course?.verified == true)
-        XCTAssertEqual(course?.notice,"tj-d114-v1")
-        XCTAssertEqual(course?.url.absoluteString,"https://127.0.0.1:18443/v1/disambiguations")
-        #if DEBUG && targetEnvironment(simulator) && ECHO_TONGJI_DEMO
-        XCTAssertEqual(AdviceDeployment.approved?.notice,course?.notice)
-        #else
-        XCTAssertNil(AdviceDeployment.approved)
-        #endif
+        let site = try XCTUnwrap(AdviceDeployment.approved)
+        XCTAssertTrue(site.verified)
+        XCTAssertEqual(site.notice,"tj-byok-v1")
+        XCTAssertEqual(site.url.absoluteString,"https://agi.tongji.edu.cn/v1/chat/completions")
+    }
+
+    @MainActor
+    func testBYOKKeychainLifecycle() async throws {
+        var saved:String?
+        var row = AdviceConsent.empty
+        let vault = AdviceVault(fetch:{ saved },store:{ saved = $0 },remove:{ saved = nil })
+        let access = AdviceAccess(read:{ row },write:{ old,version,grant in
+            row = AdviceConsent(notice:version,granted:grant,generation:old.generation+1)
+            return row
+        },vault:vault)
+        await access.reload()
+        XCTAssertFalse(access.hasKey)
+        let token = "sk-" + String(repeating:"q",count:24)
+        XCTAssertNil(AdviceVault.clean(" \n "))
+        XCTAssertNil(AdviceVault.clean(token + "\nHeader"))
+        XCTAssertNil(AdviceVault.clean("sk-" + String(repeating:"x",count:1024)))
+        await access.saveKey(" \(token)\n")
+        XCTAssertEqual(saved,token)
+        XCTAssertTrue(access.hasKey)
+        XCTAssertFalse(access.permits("tj-byok-v1"))
+        await access.grant("tj-byok-v1",expected:row)
+        XCTAssertTrue(access.permits("tj-byok-v1"))
+        await access.saveKey(token+"2")
+        XCTAssertFalse(access.permits("tj-byok-v1"))
+        XCTAssertEqual(saved,token+"2")
+        await access.grant("tj-byok-v1",expected:row)
+        await access.clearKey()
+        XCTAssertNil(saved)
+        XCTAssertFalse(access.hasKey)
+        XCTAssertFalse(access.permits("tj-byok-v1"))
+        XCTAssertEqual(row.generation,4)
+    }
+
+    @MainActor
+    func testBYOKCredentialFailure() async {
+        let fail = URLError(.cannotWriteToFile)
+        let vault = AdviceVault(fetch:{ throw fail },store:{ _ in throw fail },remove:{ throw fail })
+        let access = AdviceAccess(read:{ .empty },write:{ _,_,_ in throw fail },vault:vault)
+        await access.reload()
+        XCTAssertFalse(access.hasKey)
+        await access.saveKey("sk-" + String(repeating:"x",count:30))
+        XCTAssertNotNil(access.keyError)
+        XCTAssertFalse(access.hasKey)
+        await access.clearKey()
+        XCTAssertNotNil(access.keyError)
+        XCTAssertFalse(access.permits("tj-byok-v1"))
     }
 }

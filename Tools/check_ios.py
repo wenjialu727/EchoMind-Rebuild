@@ -141,15 +141,23 @@ class BuildContract(unittest.TestCase):
         for token in ("testSystemPhotoImport", "today.image", "photo.read", "29-system", "30-calibration","31-reopened"):
             self.assertIn(token,ui)
 
-    def test_tongji_private_build_only(self):
-        access = (ROOT/"iOS/App/AdviceAccess.swift").read_text("utf8")
-        ui = (ROOT/"iOS/App/AdviceInterface.swift").read_text("utf8")
-        self.assertIn("#if DEBUG && targetEnvironment(simulator) && ECHO_TONGJI_DEMO",access)
-        self.assertIn("https://127.0.0.1:18443/v1/disambiguations",access)
-        self.assertIn("upstream_network",ui)
+    def test_review_state_labels(self):
+        screen = (IOS/"App/ReviewScreen.swift").read_text("utf8")
+        model = (IOS/"App/ReviewStore.swift").read_text("utf8")
+        self.assertEqual(screen.count("ReviewButton(title:page.actionTitle,"),2)
+        for title in ("开始复习","开始新学","继续学习","继续自评","继续订正","继续查看反馈"):
+            self.assertIn(title,model,title)
+
+    def test_tongji_byok(self):
+        app = ROOT/"iOS/App"
+        sources = "\n".join(f.read_text("utf8") for f in app.glob("*.swift"))
+        for token in ("https://agi.tongji.edu.cn/v1/chat/completions", "SecItemAdd", "SecItemDelete",
+                      "kSecAttrAccessibleWhenUnlockedThisDeviceOnly","SecureField","advice.test",
+                      "advice.clear","willPerformHTTPRedirection","DeepSeek-V4.1-Flash"):
+            self.assertIn(token,sources,token)
+        for token in ("TONGJI_API_KEY","ECHO_TONGJI_DEMO","127.0.0.1:18443"):
+            self.assertNotIn(token,sources,token)
         self.assertNotIn("ECHO_TONGJI_DEMO",(ROOT/"iOS/project.yml").read_text("utf8"))
-        for f in (ROOT/"iOS/App").glob("*.swift"):
-            self.assertNotIn("TONGJI_API_KEY",f.read_text("utf8"))
 
     def test_advice_screen_contract(self):
         app = ROOT/"iOS/App"

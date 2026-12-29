@@ -42,7 +42,21 @@ extension ReaderModel {
             adviceNote = "原句过长或无法核对，仍可手动选择。"
             return
         }
-        advicePreview = packet
+        let access = AdviceAccess.shared
+        advising = true
+        adviceWork = Task {
+            await access.reload()
+            guard !Task.isCancelled else { return }
+            advising = false
+            adviceWork = nil
+            guard adviceSnapshot(id:snapshot.requestID,generation:0) == snapshot else { return }
+            if let site = AdviceDeployment.approved, let record = access.record,
+               access.permits(site.notice), site.session() != nil {
+                sendAdvice(packet,expected:record)
+            } else {
+                advicePreview = packet
+            }
+        }
     }
 
     func sendAdvice(_ packet:AdvicePacket,expected:AdviceConsent) {
@@ -50,15 +64,11 @@ extension ReaderModel {
         let id = packet.original.requestID
         guard !advising,let site = AdviceDeployment.approved,site.verified,
               !access.busy,!access.revocationFailed,!access.blockedSession,
-              access.record == expected,advicePreview?.original == packet.original,
+              access.record == expected,
+              (access.permits(site.notice) || advicePreview?.original == packet.original),
               adviceSnapshot(id:id,generation:0) == packet.original else { return }
-        if site.notice == "tj-d114-v1" && (packet.original.target != "bank" ||
-            !["We sat on the bank of the river.", "Later, I went to the bank to deposit cash."].contains(packet.original.sentence)) {
-            adviceNote = "本次联调仅支持阅读体验中的 bank，当前内容未发送。"
-            return
-        }
         guard site.session() != nil else {
-            adviceNote = "没有可用会话，本次未发送。仍可继续本地选择。"
+            adviceNote = "无法读取 API Key，请到设置中检查。仍可继续手选。"
             return
         }
         if access.reader !== self { access.reader?.cancelAdvice() }
@@ -76,8 +86,7 @@ extension ReaderModel {
                 adviceNote = "授权未能保存，本次未发送。请核对后重试。"
                 return
             }
-            guard advicePreview?.original == packet.original,
-                  adviceSnapshot(id:id,generation:0) == packet.original,
+            guard adviceSnapshot(id:id,generation:0) == packet.original,
                   let snapshot = adviceSnapshot(id:id,generation:generation),
                   activeSnapshot(snapshot) == snapshot,
                   let ready = adviceGate.begin(snapshot,approved:true) else { return }
@@ -94,22 +103,10 @@ extension ReaderModel {
             } catch {
                 guard !Task.isCancelled else { return }
                 adviceGate.cancel()
-                let message:String
-                switch error {
-                case ProxyTransport.Failure.rejected(401,_), ProxyTransport.Failure.rejected(403,_):
+                if case ProxyTransport.Failure.rejected(401,_) = error {
                     access.invalidateSession()
-                    message = "会话或授权说明已失效。"
-                case ProxyTransport.Failure.rejected(503,"upstream_network"):
-                    message = "模型网关不支持当前网络，请检查代理所在设备的校园网连接。"
-                case ProxyTransport.Failure.rejected(409,_): message = "请求已受理，请勿重复发送。"
-                case ProxyTransport.Failure.rejected(429,"budget_exhausted"): message = "服务额度已用完。"
-                case ProxyTransport.Failure.rejected(429,_): message = "请求频繁，请稍后再试。"
-                case URLError.notConnectedToInternet, URLError.networkConnectionLost, URLError.cannotConnectToHost:
-                    message = "网络连接不可用。"
-                case URLError.timedOut, ProxyTransport.Failure.rejected(504,_): message = "请求超时。"
-                default: message = "结果不可用。"
                 }
-                adviceNote = message + (site.replay ? "可继续手选。测试回放不计费。" : "可继续手选。已发请求可能产生费用。")
+                adviceNote = adviceFailure(error) + (site.replay ? "可继续手选。测试回放不计费。" : "可继续手选。已发请求可能产生费用。")
             }
         }
     }
@@ -132,8 +129,6 @@ struct AdviceAction: View {
                         Label("AI 语境辨义",systemImage:"sparkles")
                         if AdviceDeployment.approved?.replay == true {
                             Text("测试回放").font(.caption).foregroundStyle(Theme.secondary)
-                        } else if AdviceDeployment.approved == nil {
-                            Text("仅预览").font(.caption).foregroundStyle(Theme.secondary)
                         }
                     }.frame(minHeight:44).contentShape(Rectangle())
                 }.accessibilityIdentifier("lookup.advice")
@@ -143,6 +138,7 @@ struct AdviceAction: View {
             case .recommend(let key,let evidence):
                 if let i = model.entries.firstIndex(where:{ $0.key == key }) {
                     Text("建议第 \(i+1) 项「\(model.entries[i].meaning)」· 线索「\(evidence)」。请自行确认。")
+                        .font(.subheadline)
                         .accessibilityIdentifier("advice.recommend")
                 }
             case .invalid: Text("无法核验建议，请手动选择。")
@@ -162,33 +158,64 @@ struct AdviceAction: View {
     }
 }
 
+private func adviceFailure(_ error:Error) -> String {
+    switch error {
+    case ProxyTransport.Failure.rejected(401,_): return "API Key 无效，请更换。"
+    case ProxyTransport.Failure.rejected(403,"upstream_network"): return "当前网络不支持，请检查校园网连接。"
+    case ProxyTransport.Failure.rejected(403,_): return "访问受限，请核对校园网和模型权限。"
+    case ProxyTransport.Failure.rejected(429,"budget_exhausted"): return "套餐额度不足，请检查同济平台余额。"
+    case ProxyTransport.Failure.rejected(429,_): return "请求频繁，请稍后再试。"
+    case URLError.notConnectedToInternet, URLError.networkConnectionLost, URLError.cannotConnectToHost:
+        return "网络连接不可用。"
+    case URLError.timedOut, ProxyTransport.Failure.rejected(504,_): return "请求超时。"
+    default: return "未收到有效结果。"
+    }
+}
+
+private struct AdviceDisclosure: View {
+    let replay:Bool
+    var body: some View {
+        if replay {
+            Label("测试回放 · 不联网，不计费",systemImage:"play.rectangle")
+                .foregroundStyle(Theme.blue)
+        } else {
+            Text("同济 AI 平台 · DeepSeek-V4.1-Flash")
+            Text("使用你的 API Key，消耗套餐积分。平台可见 IP 与请求时间，数据留存、处理地区和训练规则请向平台核实。请勿发送敏感信息。")
+        }
+        Text("同意后，每次点「AI 语境辨义」即处理当前原句、选词位置和词典候选。不会自动收藏。可在设置撤回，已发内容无法追回。")
+    }
+}
+
 private struct AdvicePreview: View {
     let model: ReaderModel
     let packet: AdvicePacket
     private let access = AdviceAccess.shared
 
+    private var needsKey:Bool {
+        AdviceDeployment.approved?.replay != true && (!access.hasKey || access.blockedSession)
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                Section("仅辨义，不自动选择或收藏") {
-                    if let site = AdviceDeployment.approved, site.verified {
-                        Text("\(site.recipient) → DeepSeek · \(site.region) · \(site.notice)")
-                        Text(site.retentionAndTraining)
-                        Text(site.cost)
-                        if !site.replay { Text("接收方可见来源 IP、时间与请求头。可在设置中撤回，已发送的内容无法追回，取消不保证退款。") }
-                        if access.blockedSession || access.revocationFailed {
-                            Text("发送已阻止，请到设置核对授权。")
-                        } else if access.record == nil && !access.busy {
-                            Button("授权状态不可读，重试读取") { Task { await access.reload() } }
+                if needsKey || access.revocationFailed {
+                    Section {
+                        NavigationLink {
+                            AdvicePreferences()
+                        } label: {
+                            Label("配置 AI 与隐私",systemImage:"gearshape")
                         }
-                    } else {
-                        Label("仅在本机预览",systemImage:"lock.fill")
-                            .font(.headline).foregroundStyle(Theme.blue)
-                        Text("服务未启用，不会发送。你可以返回查词卡手动选择或填写释义。")
+                        Text("本次尚未发送。请核对授权及同济 API Key，或返回手选。")
+                            .font(.footnote).foregroundStyle(Theme.secondary)
                     }
-                    if access.blockedSession || access.revocationFailed, let note = model.adviceNote { Text(note) }
                 }
-                Section("原句与目标位置 · 短文可能仅此一句") {
+                Section("首次授权") {
+                    AdviceDisclosure(replay:AdviceDeployment.approved?.replay == true)
+                    if access.record == nil && !access.busy {
+                        Button("授权状态不可读，重试读取") { Task { await access.reload() } }
+                    }
+                }
+                Section("当前原句 · 短文可能仅此一句") {
                     Text(packet.sent.sentence)
                     Text("\(packet.sent.target) · UTF-16 起点 \(packet.sent.source.range.start - packet.sent.sentenceStart)，长度 \(packet.sent.source.range.length)")
                 }
@@ -201,10 +228,7 @@ private struct AdvicePreview: View {
             }
             .safeAreaInset(edge:.bottom) {
                 if let site = AdviceDeployment.approved, site.verified, let record = access.record,
-                   !access.blockedSession, !access.revocationFailed {
-                    let granted = access.permits(site.notice)
-                    let title = site.replay ? (granted ? "回放本次结果":"同意并回放本次结果")
-                        : (granted ? "发送本次请求":"同意并发送本次请求")
+                   !needsKey, !access.revocationFailed {
                     VStack(spacing:6) {
                         if let note = model.adviceNote {
                             Text(note).font(.footnote).foregroundStyle(Theme.secondary)
@@ -212,7 +236,8 @@ private struct AdvicePreview: View {
                         Button {
                             model.sendAdvice(packet,expected:record)
                         } label: {
-                            Text(title).font(.headline).frame(maxWidth:.infinity,minHeight:50)
+                            Text(site.replay ? "同意并回放" : "同意并发送").font(.headline)
+                                .frame(maxWidth:.infinity,minHeight:50)
                                 .foregroundStyle(Theme.onBlue)
                                 .background(Theme.blue,in:RoundedRectangle(cornerRadius:15))
                         }
@@ -225,61 +250,143 @@ private struct AdvicePreview: View {
             .toolbar { ToolbarItem(placement:.cancellationAction) {
                 Button("继续本地选择") { model.cancelAdvice() }
             }}
-            .task { await access.reload() }
+        }
+    }
+}
+
+private struct AdvicePreferences: View {
+    private let access = AdviceAccess.shared
+    private let replay = AdviceDeployment.approved?.replay == true
+    @Environment(\.scenePhase) private var phase
+    @State private var confirming = false
+    @State private var clearing = false
+    @State private var draft = ""
+    @State private var status:String?
+    @State private var probe:Task<Void,Never>?
+
+    var body: some View {
+        List {
+            if !replay { credentials }
+            Section("语境辨义") {
+                LabeledContent("本机授权",value:access.consentLabel)
+                if let record = access.record, !record.granted, record.generation > 0 {
+                    Text("授权已撤回，学习卡和复习进度已保留。").font(.footnote)
+                        .accessibilityIdentifier("advice.revoked")
+                }
+                if access.revocationFailed {
+                    Text("撤回未保存，请重试。重启后旧授权可能仍在，本次运行继续阻止发送。")
+                }
+                if access.record?.granted == true {
+                    Button(access.revocationFailed ? "重试撤回" : "撤回授权",role:.destructive) {
+                        confirming = true
+                    }.frame(minHeight:44).disabled(access.busy).accessibilityIdentifier("advice.revoke")
+                } else if access.record == nil && !access.busy {
+                    Button("重试读取") { Task { await access.reload() } }
+                }
+                AdviceDisclosure(replay:replay)
+                Text("材料标题、手填释义和复习记录留在设备上。短文可能只有一句。")
+            }
+        }
+        .navigationTitle("AI 与隐私")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await access.reload() }
+        .onDisappear { stopProbe(); draft = "" }
+        .onChange(of:phase) { _,next in
+            if next == .background { stopProbe(); draft = "" }
+        }
+        .alert("撤回语境辨义授权？",isPresented:$confirming) {
+            Button("取消",role:.cancel) {}
+            Button("确认撤回",role:.destructive) {
+                stopProbe()
+                Task { await access.revoke() }
+            }.accessibilityIdentifier("advice.confirmRevoke")
+        } message: {
+            Text("停止辨义并清除临时建议。保留密钥和学习卡。已发送内容无法追回，取消不保证退款。")
+        }
+        .alert("清除 API Key？",isPresented:$clearing) {
+            Button("取消",role:.cancel) {}
+            Button("确认清除",role:.destructive) {
+                stopProbe()
+                draft = ""
+                Task { await access.clearKey() }
+            }.accessibilityIdentifier("advice.confirmClear")
+        } message: {
+            Text("从本机删除密钥并撤回授权。学习数据保留，平台上的密钥仍有效。")
+        }
+    }
+
+    private var credentials:some View {
+        Section {
+            LabeledContent("同济 AI 平台",value:access.serviceLabel)
+            Text("DeepSeek-V4.1-Flash").font(.subheadline).foregroundStyle(Theme.secondary)
+            SecureField(access.hasKey ? "输入新 API Key 以更换" : "输入同济 API Key",text:$draft)
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                .privacySensitive().frame(minHeight:44)
+                .disabled(access.busy || probe != nil)
+                .accessibilityIdentifier("advice.key")
+                .onChange(of:draft) { _,_ in status = nil }
+            Button(access.hasKey ? "更换 API Key" : "保存 API Key") {
+                Task {
+                    await access.saveKey(draft)
+                    if access.keyError == nil { draft = "" }
+                }
+            }.disabled(draft.isEmpty || access.busy || probe != nil || access.record == nil)
+                .accessibilityIdentifier("advice.save")
+            if let error = access.keyError {
+                Text(error).font(.footnote)
+                Button("重新读取") { Task { await access.reload() } }
+            }
+            if probe != nil {
+                Button("取消测试") { stopProbe() }
+            } else {
+                Button("测试连接") { test() }
+                    .disabled(!draft.isEmpty || !access.hasKey || access.busy || access.blockedSession)
+                    .accessibilityIdentifier("advice.test")
+            }
+            if let status { Text(status).font(.footnote).accessibilityIdentifier("advice.connection") }
+            if access.hasKey || access.keyError != nil {
+                Button("清除 API Key",role:.destructive) { clearing = true }
+                    .disabled(access.busy).accessibilityIdentifier("advice.clear")
+            }
+        } footer: {
+            Text("密钥仅保存在本机钥匙串。更换后需重新授权。测试连接会用已保存的密钥向同济发送固定短消息，消耗套餐积分，不发送学习内容。")
+        }
+    }
+
+    private func stopProbe() {
+        probe?.cancel()
+        probe = nil
+        status = nil
+    }
+
+    private func test() {
+        guard !replay, probe == nil, let key = AdviceDeployment.approved?.session() else {
+            status = "无法读取 API Key。请解锁或重新配置。"
+            return
+        }
+        status = "正在连接…"
+        probe = Task {
+            do {
+                try await ProxyTransport.testConnection(key:key)
+                guard !Task.isCancelled else { return }
+                status = "连接成功。首次辨义时请确认授权。"
+            } catch {
+                guard !Task.isCancelled else { return }
+                if case ProxyTransport.Failure.rejected(401,_) = error { access.invalidateSession() }
+                status = adviceFailure(error)
+            }
+            probe = nil
         }
     }
 }
 
 struct AdviceSettingsSection: View {
     private let access = AdviceAccess.shared
-    @State private var confirming = false
 
     var body: some View {
         Section {
             NavigationLink {
-                List {
-                    Section("语境辨义") {
-                        LabeledContent("本机授权",value:access.consentLabel)
-                        if let record = access.record, !record.granted, record.generation > 0 {
-                            Text("授权已撤回，学习卡和复习进度已保留。").font(.footnote)
-                                .accessibilityIdentifier("advice.revoked")
-                        }
-                        if let row = access.record,!row.notice.isEmpty { LabeledContent("告知版本",value:row.notice) }
-                        LabeledContent("在线服务",value:access.serviceLabel)
-                        if AdviceDeployment.approved == nil || access.blockedSession {
-                            Text("仍可离线查词和手动选择。恢复网络后不会自动发送。")
-                                .font(.footnote).foregroundStyle(Theme.secondary)
-                        }
-                        if access.revocationFailed { Text("撤回未保存，请重试，重启后请重新核对。旧授权可能仍在本机，本次运行继续阻止发送。") }
-                        if access.record?.granted == true {
-                            Button(access.revocationFailed ? "重试撤回" : "撤回授权",role:.destructive) {
-                                confirming = true
-                            }.frame(minHeight:50).disabled(access.busy).accessibilityIdentifier("advice.revoke")
-                        } else if access.record == nil && !access.busy {
-                            Button("重试读取") { Task { await access.reload() } }
-                        }
-                    }
-                    Section("何时使用 AI") {
-                        Text("从查词卡主动发起，核对内容并授权后才会发送。建议只帮你辨别词义，由你决定收藏哪一项。")
-                    }
-                    Section("发送与保留") {
-                        Text("每次只发送单句、目标词及位置、公开词典候选。短文可能只有这一句。材料标题、手填内容和复习记录保留在本机。")
-                        if let site = AdviceDeployment.approved, site.verified {
-                            Text("\(site.recipient) → DeepSeek · \(site.region) · \(site.notice)")
-                            Text(site.retentionAndTraining)
-                            Text(site.cost)
-                            Text("接收方可见来源 IP、时间及请求头。撤回不能收回已发内容或保证退款。")
-                        }
-                    }
-                }
-                .navigationTitle("AI 与隐私")
-                .alert("撤回语境辨义授权？",isPresented:$confirming) {
-                    Button("取消",role:.cancel) {}
-                    Button("确认撤回",role:.destructive) { Task { await access.revoke() } }
-                        .accessibilityIdentifier("advice.confirmRevoke")
-                } message: {
-                    Text("停止新请求并清除临时建议，保留学习卡。已发送内容无法追回，取消不保证退款。")
-                }
+                AdvicePreferences()
             } label: {
                 VStack(alignment:.leading,spacing:4) {
                     Text("AI 与隐私")
