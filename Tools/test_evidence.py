@@ -8,13 +8,19 @@ from verify_evidence import check_results
 
 class EvidenceTests(unittest.TestCase):
     def setUp(self):
-        self.summary = {"result": "Passed", "passedTests": 40, "failedTests": 0, "skippedTests": 0}
+        self.summary = {"result": "Passed", "passedTests": 49, "failedTests": 0, "skippedTests": 0}
         names = [f"testW{i:02d}Rule()" for i in range(1, 17)]
         names += ["testFourTabsAndReturn()", "testBundleResourcesAndCore()", "testTabOrderAndReviewProjection()"]
         names += ["testLongArticleAndHistoricalMarks", "testEnglishBoundaries", "testLookupForms", "testMigrationRejectsUnknownHistory", "testMissingOrCorruptStoreIsNotReset", "testFailedMigrationPreservesOriginal", "testLastSlotAndRollback", "testRealDictionary", "testLongTextReflow"]
+        names += ["testCropAndRetry","testSeekGeneration","testProxyPrivacy","testProxyBudgetAndMapping","testProxyLifecycle","testVisionPrintedEnglish","testLocalPlayer","testProxyIsolation","testVoiceActions"]
         names += [f"testExtra{i}()" for i in range(12)]
         self.cases = [{"name": n, "nodeType": "Test Case", "result": "Passed"} for n in names]
         self.tree = {"testNodes": [{"children": self.cases}]}
+
+    def test_s02(self):
+        self.cases[33]["name"] = "unrelated"
+        with self.assertRaises(ValueError):
+            check_results(self.summary, self.tree)
 
     def test_s01(self):
         self.cases[26]["name"] = "unrelated"
@@ -38,7 +44,7 @@ class EvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             base = Path(root)
             manifest = []
-            labels = ["01-today","02-settings","03-library","04-words","05-review","06-reading"]
+            labels = ["01-today","02-settings","03-library","04-words","05-review","06-reading","07-printed"]
             for i, label in enumerate(labels):
                 name = f"{i}.png"
                 (base / name).write_bytes(b"\x89PNG\r\n\x1a\n")
@@ -46,7 +52,7 @@ class EvidenceTests(unittest.TestCase):
             path = base / "manifest.json"
             path.write_text(json.dumps(manifest))
             collect_screens(base, base / "out")
-            self.assertEqual(len(list((base / "out").glob("*.png"))), 6)
+            self.assertEqual(len(list((base / "out").glob("*.png"))), 7)
             path.write_text(json.dumps(manifest[:-1]))
             with self.assertRaises(ValueError):
                 collect_screens(base, base / "out")

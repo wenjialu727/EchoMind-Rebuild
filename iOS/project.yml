@@ -26,6 +26,8 @@ settings:
     EM_BUNDLE_ROOT: app.echomind.course
     EM_ENV: dev
   configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
     Release:
       EM_ENV: demo
 targets:

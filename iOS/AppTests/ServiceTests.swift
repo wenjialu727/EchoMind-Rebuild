@@ -1,0 +1,150 @@
+import AVFoundation
+import UIKit
+import XCTest
+@testable import EchoMind
+
+final class ServiceTests: XCTestCase {
+    @MainActor
+    func testVisionPrintedEnglish() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 400), format: format)
+        let lines = ["We sat on the bank of the river.", "The water was clear."]
+        let png = renderer.pngData { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0,y: 0,width: 1600,height: 400))
+            for (i,line) in lines.enumerated() {
+                (line as NSString).draw(at: CGPoint(x: 80, y: 75 + i * 110),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 78), .foregroundColor: UIColor.black])
+            }
+        }
+        let source = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        source.name = "07-printed"
+        source.lifetime = .keepAlways
+        add(source)
+        let scanner = PrintedScanner()
+        let full = PageCrop(x: 0,y: 0,w: 1,h: 1)
+        do {
+            _ = try await scanner.read(Data(), crop: full, turns: 0)
+            XCTFail("Corrupt input")
+        } catch ScanFailure.image {}
+        let result = try await scanner.read(png, crop: full, turns: 0)
+        XCTAssertEqual(result.split(whereSeparator: \.isNewline).map(String.init), lines)
+        var draft = ScanDraft()
+        let token = draft.start()
+        XCTAssertTrue(draft.accept(result, id: token))
+        draft.edit("Corrected")
+        XCTAssertEqual(draft.raw, result)
+        XCTAssertEqual(draft.text, "Corrected")
+    }
+
+    @MainActor
+    func testLocalPlayer() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let player = LocalPlayer()
+        XCTAssertThrowsError(try player.open(url))
+        do {
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48000))
+            buffer.frameLength = 48000
+            let samples = try XCTUnwrap(buffer.floatChannelData)[0]
+            for i in 0..<48000 { samples[i] = i % 1600 == 0 ? 0.003 : 0 }
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            try file.write(from: buffer)
+        }
+        try player.open(url)
+        XCTAssertEqual(player.clock.duration, 3000, accuracy: 10)
+        let token = try player.play()
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(100))
+            player.refresh(token)
+            if player.clock.position > 0 { break }
+        }
+        XCTAssertGreaterThan(player.clock.position, 0)
+        player.beginSeek()
+        player.finishSeek(1450)
+        player.refresh(token)
+        XCTAssertEqual(player.clock.position, 1450, accuracy: 10)
+        XCTAssertFalse(player.clock.playing)
+        let events: [(Notification.Name,[String:UInt])] = [
+            (UIApplication.didEnterBackgroundNotification, [:]),
+            (AVAudioSession.interruptionNotification, [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]),
+            (AVAudioSession.routeChangeNotification, [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+        ]
+        for (name,info) in events {
+            _ = try player.play()
+            NotificationCenter.default.post(name: name, object: nil, userInfo: info)
+            for _ in 0..<20 where player.clock.playing { try await Task.sleep(for: .milliseconds(50)) }
+            NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil,
+                userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue])
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertFalse(player.clock.playing)
+            XCTAssertFalse(player.audible)
+        }
+        try Data([1,2,3]).write(to: url, options: .atomic)
+        XCTAssertThrowsError(try player.open(url))
+        XCTAssertFalse(player.audible)
+    }
+
+    @MainActor
+    func testProxyIsolation() async throws {
+        let snapshot = AdviceSnapshot(requestID: "d21946c7-0c4b-418b-9923-962e77aa31bc",
+            source: SourcePosition(material: "private", version: 1, range: TextRange(start: 0, length: 4)),
+            sentence: "bank by the river", sentenceStart: 0, target: "bank",
+            candidates: [.init(key: "k", lemma: "bank", pos: "n", definition: "shore")],
+            opening: 1, manualRevision: 0, consentRevision: 1)
+        let packet = try XCTUnwrap(AdvicePacket(snapshot))
+        let reply = try await ProxyTransport.probe(packet, interceptor: FixtureProtocol.self)
+        XCTAssertEqual(snapshot.validate(reply, current: snapshot), .uncertain)
+        for code in [400,401,403,409,413,415,429,502,503,504] {
+            XCTAssertFalse(ProxyTransport.accepts(code, type: "application/json", encoding: nil, count: 10))
+        }
+        let config = ProxyTransport.configuration()
+        XCTAssertNil(config.urlCache)
+        XCTAssertNil(config.httpCookieStorage)
+        XCTAssertNil(config.urlCredentialStorage)
+        XCTAssertEqual(config.timeoutIntervalForResource, 12)
+        XCTAssertNil(ProxyTransport.endpoint)
+        XCTAssertFalse(ProxyTransport.accepts(302, type: "application/json", encoding: nil, count: 10))
+        XCTAssertFalse(ProxyTransport.accepts(200, type: "text/html", encoding: nil, count: 10))
+        XCTAssertFalse(ProxyTransport.accepts(200, type: "application/json", encoding: "gzip", count: 10))
+        XCTAssertFalse(ProxyTransport.accepts(200, type: "application/json", encoding: nil, count: 4097))
+        XCTAssertTrue(ProxyTransport.accepts(200, type: "application/json", encoding: nil, count: 4096))
+    }
+
+    @MainActor
+    func testVoiceActions() throws {
+        let view = ReaderTextView(readerFrame: CGRect(x: 0,y: 0,width: 390,height: 540))
+        let index = ReadingIndex(text: "bank bank", material: "m", version: 2)
+        view.apply(index: index, saved: [:], selected: nil, size: 20)
+        XCTAssertEqual(view.accessibilityCustomActions?.map(\.name),
+                       ["下一个词并查词","上一个词并查词"])
+        var hit: TextRange?
+        view.choose = { hit = $0 }
+        XCTAssertTrue(view.moveWord(forward: true))
+        XCTAssertEqual(hit?.start, 0)
+        view.apply(index: index, saved: [:], selected: hit, size: 20)
+        XCTAssertTrue(view.moveWord(forward: true))
+        XCTAssertEqual(hit?.start, 5)
+    }
+}
+
+private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        guard let url = request.url, url.host == "example.invalid", request.httpMethod == "POST",
+              request.value(forHTTPHeaderField: "X-Notice-Version") == "fixture",
+              request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture",
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                             headerFields: ["Content-Type":"application/json"]) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("{\"version\":1,\"requestId\":\"d21946c7-0c4b-418b-9923-962e77aa31bc\",\"status\":\"uncertain\"}".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
