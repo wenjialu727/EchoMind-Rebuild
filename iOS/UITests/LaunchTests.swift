@@ -38,7 +38,7 @@ final class LaunchTests: XCTestCase {
         }
         bar.buttons["今天"].tap()
         app.buttons["sample.read"].tap()
-        XCTAssertTrue(app.staticTexts["We sat on the bank of the river."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["reader.text"].waitForExistence(timeout: 5))
         capture("06-reading")
         app.buttons["sample.close"].tap()
         XCTAssertTrue(bar.waitForExistence(timeout: 5))

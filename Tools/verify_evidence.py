@@ -18,8 +18,8 @@ def nodes(value):
 
 def check_results(summary, tree):
     if (summary.get("result") != "Passed" or summary.get("failedTests") != 0
-            or summary.get("skippedTests") != 0 or summary.get("passedTests", 0) < 31):
-        raise ValueError("Expected at least 28 core, two resource and one UI test")
+            or summary.get("skippedTests") != 0 or summary.get("passedTests", 0) < 40):
+        raise ValueError("Expected at least 40 tests including S01")
     cases = [x for x in nodes(tree) if x.get("nodeType") == "Test Case"]
     if len(cases) != summary["passedTests"] or any(c.get("result") != "Passed" for c in cases):
         raise ValueError("Test tree does not match the summary")
@@ -27,7 +27,7 @@ def check_results(summary, tree):
     ids = sorted(m[1] for name in names if (m := re.search(r"testW(\d\d)", name)))
     if ids != [f"{i:02d}" for i in range(1, 17)]:
         raise ValueError("Missing or repeated W case")
-    for name in ("testFourTabsAndReturn", "testBundleResourcesAndCore", "testTabOrderAndReviewProjection"):
+    for name in ("testLongArticleAndHistoricalMarks", "testEnglishBoundaries", "testLookupForms", "testMigrationRejectsUnknownHistory", "testMissingOrCorruptStoreIsNotReset", "testFailedMigrationPreservesOriginal", "testLastSlotAndRollback", "testRealDictionary", "testLongTextReflow", "testFourTabsAndReturn", "testBundleResourcesAndCore", "testTabOrderAndReviewProjection"):
         if sum(n.endswith(name) for n in names) != 1:
             raise ValueError(f"Expected one {name}")
 

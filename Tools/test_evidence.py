@@ -8,12 +8,18 @@ from verify_evidence import check_results
 
 class EvidenceTests(unittest.TestCase):
     def setUp(self):
-        self.summary = {"result": "Passed", "passedTests": 31, "failedTests": 0, "skippedTests": 0}
+        self.summary = {"result": "Passed", "passedTests": 40, "failedTests": 0, "skippedTests": 0}
         names = [f"testW{i:02d}Rule()" for i in range(1, 17)]
         names += ["testFourTabsAndReturn()", "testBundleResourcesAndCore()", "testTabOrderAndReviewProjection()"]
+        names += ["testLongArticleAndHistoricalMarks", "testEnglishBoundaries", "testLookupForms", "testMigrationRejectsUnknownHistory", "testMissingOrCorruptStoreIsNotReset", "testFailedMigrationPreservesOriginal", "testLastSlotAndRollback", "testRealDictionary", "testLongTextReflow"]
         names += [f"testExtra{i}()" for i in range(12)]
         self.cases = [{"name": n, "nodeType": "Test Case", "result": "Passed"} for n in names]
         self.tree = {"testNodes": [{"children": self.cases}]}
+
+    def test_s01(self):
+        self.cases[26]["name"] = "unrelated"
+        with self.assertRaises(ValueError):
+            check_results(self.summary, self.tree)
 
     def test_complete(self):
         check_results(self.summary, self.tree)

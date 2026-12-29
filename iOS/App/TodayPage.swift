@@ -144,14 +144,9 @@ private struct SamplePage: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
+            Group {
                 if let sample {
-                    VStack(alignment: .leading, spacing: 22) {
-                        ForEach(sample.lines, id: \.self) { line in
-                            Text(line).font(.system(.title3, design: .serif)).lineSpacing(7)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                    InteractiveReader(text: sample.lines.joined(separator: "\n\n"))
                 } else {
                     Text("体验正文暂不可用").padding()
                 }

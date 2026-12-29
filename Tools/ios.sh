@@ -72,6 +72,9 @@ cp "$lock" "$out/expected.lock"
 curl -fsSL --max-time 90 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$out/xcodegen.zip"
 echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $out/xcodegen.zip" | shasum -a 256 -c -
 unzip -q "$out/xcodegen.zip" -d "$out"
+python3 Tools/build_lexicon.py --fetch --cache "$out/sources"
+python3 Tools/test_storage.py
+python3 Tools/test_lexicon.py
 "$out/xcodegen/bin/xcodegen" generate --spec iOS/project.yml
 mkdir -p "$(dirname "$lock")"
 cp "$out/expected.lock" "$lock"

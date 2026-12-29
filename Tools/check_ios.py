@@ -40,6 +40,13 @@ class BuildContract(unittest.TestCase):
         self.assertIn("../CoreTests", targets["EchoTests"]["sources"])
         self.assertNotIn("Fixtures", str(targets["EchoMind"]["sources"]))
 
+    def test_s01_resources(self):
+        app = str(spec()["targets"]["EchoMind"]["sources"])
+        for resource in ("001_initial.sql", "lexicon.sqlite", "lex-rank.json"):
+            self.assertIn(resource, app)
+        script = (ROOT / "Tools/ios.sh").read_text()
+        self.assertLess(script.index("build_lexicon.py"), script.index('xcodegen" generate'))
+
     def test_lock(self):
         lock = IOS / "EchoMind.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
         pins = json.loads(lock.read_text())["pins"]
