@@ -100,7 +100,7 @@ python3 Tools/test_evidence.py
 python3 Tools/test_simulator.py
 args=(-project iOS/EchoMind.xcodeproj -scheme EchoMind -destination "platform=iOS Simulator,id=$udid"
       -derivedDataPath "$out/DerivedData" -onlyUsePackageVersionsFromResolvedFile
-      EM_ENV=test CODE_SIGNING_ALLOWED=NO)
+      EM_ENV=test CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
 phase=compile
 xcodebuild build-for-testing "${args[@]}" -configuration Debug | tee "$out/compile.log"
 phase=test
@@ -142,7 +142,7 @@ fi
 phase=release
 xcodebuild build -project iOS/EchoMind.xcodeproj -scheme EchoMind -configuration Release \
   -destination "generic/platform=iOS Simulator" -derivedDataPath "$out/DerivedData" \
-  -onlyUsePackageVersionsFromResolvedFile EM_ENV=test CODE_SIGNING_ALLOWED=NO \
+  -onlyUsePackageVersionsFromResolvedFile EM_ENV=test CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
   ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES | tee "$out/release.log"
 python3 - "$lock" "$out/expected.lock" <<'PY'
 import json, sys

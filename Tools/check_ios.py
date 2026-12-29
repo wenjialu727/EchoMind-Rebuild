@@ -148,6 +148,12 @@ class BuildContract(unittest.TestCase):
         for title in ("开始复习","开始新学","继续学习","继续自评","继续订正","继续查看反馈"):
             self.assertIn(title,model,title)
 
+    def test_signed_simulator_vault(self):
+        script = (ROOT/"Tools/ios.sh").read_text("utf8")
+        self.assertNotIn("CODE_SIGNING_ALLOWED=NO",script)
+        self.assertIn("CODE_SIGNING_ALLOWED=YES",script)
+        self.assertIn("testBYOKSystemKeychain",(IOS/"AppTests/AdviceTests.swift").read_text("utf8"))
+
     def test_tongji_byok(self):
         app = ROOT/"iOS/App"
         sources = "\n".join(f.read_text("utf8") for f in app.glob("*.swift"))

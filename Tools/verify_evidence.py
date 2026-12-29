@@ -18,8 +18,8 @@ def nodes(value):
 
 def check_results(summary, tree):
     if (summary.get("result") != "Passed" or summary.get("failedTests") != 0
-            or summary.get("skippedTests") != 0 or summary.get("passedTests", 0) < 108):
-        raise ValueError("Expected at least 108 tests including S60")
+            or summary.get("skippedTests") != 0 or summary.get("passedTests", 0) < 109):
+        raise ValueError("Expected at least 109 tests including S60")
     cases = [x for x in nodes(tree) if x.get("nodeType") == "Test Case"]
     if len(cases) != summary["passedTests"] or any(c.get("result") != "Passed" for c in cases):
         raise ValueError("Test tree does not match the summary")
@@ -27,7 +27,7 @@ def check_results(summary, tree):
     ids = sorted(m[1] for name in names if (m := re.search(r"testW(\d\d)", name)))
     if ids != [f"{i:02d}" for i in range(1, 17)]:
         raise ValueError("Missing or repeated W case")
-    for name in ("testBYOKKeychainLifecycle","testBYOKCredentialFailure","testAdviceFailure","testSystemPhotoImport","testD114LearningJourney","testAudioResourceSelection","testLibraryFilterAndImportRoute","testRecentResumeByIdentity","testReliableProgressOnly","testDraftClearRollbackAndDiscard","testImageEditorToVisionToReopen","testPhotoReplacementAfterMissingFile","testCancelledScanCannotOverwriteReopenedDraft","testLibraryProjectionUsesCurrentVersion","testOccurrenceMoveChoices","testReviewSourceAfterDeletion",
+    for name in ("testBYOKSystemKeychain","testBYOKKeychainLifecycle","testBYOKCredentialFailure","testAdviceFailure","testSystemPhotoImport","testD114LearningJourney","testAudioResourceSelection","testLibraryFilterAndImportRoute","testRecentResumeByIdentity","testReliableProgressOnly","testDraftClearRollbackAndDiscard","testImageEditorToVisionToReopen","testPhotoReplacementAfterMissingFile","testCancelledScanCannotOverwriteReopenedDraft","testLibraryProjectionUsesCurrentVersion","testOccurrenceMoveChoices","testReviewSourceAfterDeletion",
                  "testMoveSharedOrigin","testPauseAndErase","testListeningCopy","testDueThenFive","testRecallRestoration","testCivilBoundary","testSettlementRollback","testD114Correction","testLastSlot","testMaterialAnchorUniqueness","testScanTransformRoundTrip","testScanIdentityRejectsStaleResults","testPhotoCommitAndCleanup","testPhotoRollbackAndLostSource","testRevisionPreservesContext","testMaterialCompletionUndo","testConsentPersistence","testRevokeFailureStopsSending","testAdviceCardIsolation",
                  "testRepeatedContext","testSentenceProtection","testReadingOffsets","testLookupGuard","testPositionAndUndo","testSampleAtomic","testSensesAndOrigins","testFrozenHistory","testDictionaryFailureFallback",
                  "testImportBounds","testGeneratedTitle","testTextMatch","testPasteSelection","testImportReplay","testDraftConflict","testDuplicateConfirmation","testImportFailureRecovery",

@@ -38,6 +38,8 @@ final class LaunchTests: XCTestCase {
             if file == "40-byok" {
                 XCTAssertTrue(app.secureTextFields["advice.key"].waitForExistence(timeout:12))
                 XCTAssertTrue(app.buttons["advice.test"].exists)
+                XCTAssertFalse(app.buttons["重新读取"].exists)
+                XCTAssertFalse(app.buttons["advice.clear"].exists)
             }
             capture(file)
             nav.buttons.firstMatch.tap()

@@ -8,7 +8,7 @@ from verify_evidence import check_results
 
 class EvidenceTests(unittest.TestCase):
     def setUp(self):
-        self.summary = {"result": "Passed", "passedTests": 108, "failedTests": 0, "skippedTests": 0}
+        self.summary = {"result": "Passed", "passedTests": 109, "failedTests": 0, "skippedTests": 0}
         names = [f"testW{i:02d}Rule()" for i in range(1, 17)]
         names += ["testFourTabsAndReturn()", "testBundleResourcesAndCore()", "testTabOrderAndReviewProjection()"]
         names += ["testLongArticleAndHistoricalMarks", "testEnglishBoundaries", "testLookupForms", "testMigrationRejectsUnknownHistory", "testMissingOrCorruptStoreIsNotReset", "testFailedMigrationPreservesOriginal", "testLastSlotAndRollback", "testRealDictionary", "testLongTextReflow"]
@@ -17,13 +17,13 @@ class EvidenceTests(unittest.TestCase):
         names += ["testImportBounds","testGeneratedTitle","testTextMatch","testPasteSelection","testImportReplay","testDraftConflict","testDuplicateConfirmation","testImportFailureRecovery"]
         names += ["testRepeatedContext","testSentenceProtection","testReadingOffsets","testLookupGuard","testPositionAndUndo","testSampleAtomic","testSensesAndOrigins","testFrozenHistory","testDictionaryFailureFallback"]
         names += ["testMoveSharedOrigin","testPauseAndErase","testListeningCopy","testDueThenFive","testRecallRestoration","testCivilBoundary","testSettlementRollback","testD114Correction","testLastSlot","testMaterialAnchorUniqueness","testScanTransformRoundTrip","testScanIdentityRejectsStaleResults","testPhotoCommitAndCleanup","testPhotoRollbackAndLostSource","testRevisionPreservesContext","testMaterialCompletionUndo","testConsentPersistence","testRevokeFailureStopsSending","testAdviceCardIsolation"]
-        names += ["testBYOKKeychainLifecycle","testBYOKCredentialFailure","testAdviceFailure","testSystemPhotoImport","testD114LearningJourney","testAudioResourceSelection","testLibraryFilterAndImportRoute","testRecentResumeByIdentity","testReliableProgressOnly","testDraftClearRollbackAndDiscard","testImageEditorToVisionToReopen","testPhotoReplacementAfterMissingFile","testCancelledScanCannotOverwriteReopenedDraft","testLibraryProjectionUsesCurrentVersion","testOccurrenceMoveChoices","testReviewSourceAfterDeletion"]
+        names += ["testBYOKSystemKeychain","testBYOKKeychainLifecycle","testBYOKCredentialFailure","testAdviceFailure","testSystemPhotoImport","testD114LearningJourney","testAudioResourceSelection","testLibraryFilterAndImportRoute","testRecentResumeByIdentity","testReliableProgressOnly","testDraftClearRollbackAndDiscard","testImageEditorToVisionToReopen","testPhotoReplacementAfterMissingFile","testCancelledScanCannotOverwriteReopenedDraft","testLibraryProjectionUsesCurrentVersion","testOccurrenceMoveChoices","testReviewSourceAfterDeletion"]
         names += [f"testExtra{i}()" for i in range(12)]
         self.cases = [{"name": n, "nodeType": "Test Case", "result": "Passed"} for n in names]
         self.tree = {"testNodes": [{"children": self.cases}]}
 
     def test_sprint(self):
-        for idx in range(61,96):
+        for idx in range(61,97):
             case = self.cases[idx]
             self.cases[idx] = dict(case,name="unrelated")
             with self.assertRaises(ValueError):

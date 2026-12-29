@@ -64,40 +64,44 @@ struct AdviceVault {
         return value
     }
 
-    static let device = AdviceVault(fetch:{
-        var query = try identity()
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item:CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary,&item)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess,let data = item as? Data,
-              let text = String(data:data,encoding:.ascii),let token = clean(text) else { throw Failure.inaccessible }
-        return token
-    },store:{ key in
-        let query = try identity()
-        let attrs:[String:Any] = [
-            kSecValueData as String:Data(key.utf8),
-            kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ]
-        let status = SecItemUpdate(query as CFDictionary,attrs as CFDictionary)
-        if status == errSecItemNotFound {
-            let item = query.merging(attrs) { _,new in new }
-            guard SecItemAdd(item as CFDictionary,nil) == errSecSuccess else { throw Failure.inaccessible }
-        } else if status != errSecSuccess { throw Failure.inaccessible }
-    },remove:{
-        let query = try identity()
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.inaccessible }
-    })
+    static let device = system(account:"tongji")
+
+    static func system(account:String) -> AdviceVault {
+        AdviceVault(fetch:{
+            var query = try identity(account:account)
+            query[kSecReturnData as String] = true
+            query[kSecMatchLimit as String] = kSecMatchLimitOne
+            var item:CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary,&item)
+            if status == errSecItemNotFound { return nil }
+            guard status == errSecSuccess,let data = item as? Data,
+                  let text = String(data:data,encoding:.ascii),let token = clean(text) else { throw Failure.inaccessible }
+            return token
+        },store:{ key in
+            let query = try identity(account:account)
+            let attrs:[String:Any] = [
+                kSecValueData as String:Data(key.utf8),
+                kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            ]
+            let status = SecItemUpdate(query as CFDictionary,attrs as CFDictionary)
+            if status == errSecItemNotFound {
+                let item = query.merging(attrs) { _,new in new }
+                guard SecItemAdd(item as CFDictionary,nil) == errSecSuccess else { throw Failure.inaccessible }
+            } else if status != errSecSuccess { throw Failure.inaccessible }
+        },remove:{
+            let query = try identity(account:account)
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.inaccessible }
+        })
+    }
 
     private enum Failure:Error { case inaccessible }
-    private static func identity() throws -> [String:Any] {
+    private static func identity(account:String) throws -> [String:Any] {
         guard let bundle = Bundle.main.bundleIdentifier else { throw Failure.inaccessible }
         return [
             kSecClass as String:kSecClassGenericPassword,
             kSecAttrService as String:bundle + ".tongji.byok",
-            kSecAttrAccount as String:"tongji",
+            kSecAttrAccount as String:account,
             kSecAttrSynchronizable as String:false
         ]
     }

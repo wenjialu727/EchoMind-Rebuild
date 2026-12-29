@@ -68,6 +68,20 @@ final class AdviceTests: XCTestCase {
     }
 
     @MainActor
+    func testBYOKSystemKeychain() throws {
+        let isolated = AdviceVault.system(account:"test-" + UUID().uuidString)
+        defer { try? isolated.remove() }
+        XCTAssertNil(try isolated.fetch())
+        let token = "sk-" + UUID().uuidString.lowercased()
+        try isolated.store(token)
+        XCTAssertTrue(try isolated.fetch() == token)
+        try isolated.store(token + "2")
+        XCTAssertTrue(try isolated.fetch() == token + "2")
+        try isolated.remove()
+        XCTAssertNil(try isolated.fetch())
+    }
+
+    @MainActor
     func testBYOKKeychainLifecycle() async throws {
         var saved:String?
         var row = AdviceConsent.empty
