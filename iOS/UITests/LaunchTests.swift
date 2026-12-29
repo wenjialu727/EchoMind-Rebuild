@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class LaunchTests: XCTestCase {
     @MainActor
@@ -28,6 +29,16 @@ final class LaunchTests: XCTestCase {
         app.buttons["settings.open"].tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
         capture("02-settings")
+        for (key,title,file) in [("settings.device","本机数据说明","27-device"),("settings.about","关于与许可","28-licenses")] {
+            let link = app.descendants(matching:.any).matching(identifier:key).firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout:12))
+            link.tap()
+            let nav = app.navigationBars[title]
+            XCTAssertTrue(nav.waitForExistence(timeout:12))
+            capture(file)
+            nav.buttons.firstMatch.tap()
+            XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout:12))
+        }
         app.buttons["settings.close"].tap()
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
         for (title, file) in [("材料","03-library"), ("生词","04-words"), ("复习","05-review")] {
@@ -50,7 +61,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(listen.waitForExistence(timeout:12))
         listen.tap()
         XCTAssertTrue(app.textViews["reader.text"].waitForExistence(timeout:12))
-        XCTAssertTrue(app.staticTexts["audio.missing"].waitForExistence(timeout:8) || app.buttons["播放"].exists)
+        XCTAssertTrue(app.staticTexts["audio.missing"].waitForExistence(timeout:8) || app.buttons["audio.toggle"].exists)
         capture("13-listening")
         app.buttons["reading.close"].tap()
         XCTAssertTrue(bar.waitForExistence(timeout:12))
@@ -128,5 +139,94 @@ final class LaunchTests: XCTestCase {
         press("review.next")
         XCTAssertTrue(app.staticTexts["review.score"].waitForExistence(timeout:15))
         capture("16-results")
+    }
+
+    // Separate empty store, actual controls and real bundled dictionary, no preseeded scores.
+    @MainActor
+    func testD114LearningJourney() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-EchoUITestStableFrames","-EchoCourseFlow"]
+        app.launch()
+        let bar = app.tabBars.firstMatch
+        func capture(_ name:String) {
+            let shot = XCTAttachment(screenshot:app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        func press(_ id:String) {
+            let control = app.buttons[id].firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout:20),id)
+            XCTAssertTrue(control.wait(for:\.isEnabled,toEqual:true,timeout:15),id)
+            control.tap()
+        }
+        func tab(_ title:String) {
+            let button = bar.buttons[title]
+            XCTAssertTrue(button.wait(for:\.isHittable,toEqual:true,timeout:20))
+            button.tap()
+        }
+        press("sample.read")
+        let text = app.textViews["reader.text"]
+        XCTAssertTrue(text.waitForExistence(timeout:20))
+        // Compute the two tap points with the same font and line wrapping as the visible reader.
+        let article = "We sat on the bank of the river.\n\nLater, I went to the bank to deposit cash." as NSString
+        let layout = NSLayoutManager()
+        let column = NSTextContainer(size:CGSize(width:text.frame.width-40,height:.greatestFiniteMagnitude))
+        column.lineFragmentPadding = 0
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 7
+        let font = UIFont.systemFont(ofSize:22)
+        let face = UIFont(descriptor:font.fontDescriptor.withDesign(.serif) ?? font.fontDescriptor,size:22)
+        let storage = NSTextStorage(string:article as String,attributes:[.font:face,.paragraphStyle:style])
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(column)
+        layout.ensureLayout(for:column)
+        for (key,options,file) in [("bank%1:17:01::",String.CompareOptions(), "19-shore"),
+                                    ("bank%1:14:00::",String.CompareOptions.backwards, "20-money")] {
+            let range = article.range(of:"bank",options:options)
+            let glyphs = layout.glyphRange(forCharacterRange:range,actualCharacterRange:nil)
+            let box = layout.boundingRect(forGlyphRange:glyphs,in:column)
+            text.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:20+box.midX,dy:20+box.midY)).tap()
+            press("sense."+key)
+            XCTAssertTrue(app.buttons["lookup.confirm"].wait(for:\.isEnabled,toEqual:true,timeout:12))
+            capture(file)
+            press("lookup.confirm")
+            XCTAssertTrue(app.buttons["lookup.detail"].waitForExistence(timeout:15))
+        }
+        press("sample.close")
+        tab("生词")
+        XCTAssertTrue(app.buttons["word.open"].firstMatch.waitForExistence(timeout:15))
+        XCTAssertEqual(app.buttons.matching(identifier:"word.open").count,2)
+        capture("21-senses")
+        tab("复习")
+        press("review.start")
+        press("review.option.1")
+        capture("22-choice")
+        press("review.submit")
+        XCTAssertTrue(app.buttons["review.retry"].waitForExistence(timeout:15))
+        capture("23-wrong")
+        press("review.retry")
+        press("review.option.0")
+        press("review.submit")
+        XCTAssertTrue(app.staticTexts["review.corrected"].waitForExistence(timeout:15))
+        capture("24-correction")
+        press("review.next")
+        press("review.option.1")
+        press("review.submit")
+        press("review.next")
+        let score = app.staticTexts["review.score"]
+        XCTAssertTrue(score.waitForExistence(timeout:15))
+        XCTAssertEqual(score.label,"1 / 2")
+        capture("25-dual")
+        app.terminate()
+        app.launch()
+        tab("复习")
+        press("review.results")
+        XCTAssertTrue(score.waitForExistence(timeout:15))
+        XCTAssertEqual(score.label,"1 / 2")
+        press("review.original")
+        XCTAssertTrue(text.waitForExistence(timeout:15))
+        capture("26-return")
     }
 }

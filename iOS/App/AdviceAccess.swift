@@ -108,6 +108,21 @@ final class AdviceAccess {
         !busy && !revocationFailed && !blockedSession && record?.granted == true && record?.notice == version
     }
 
+    var serviceLabel: String {
+        if blockedSession { return "会话已失效" }
+        guard AdviceDeployment.approved?.verified == true else { return "未启用" }
+        return "按需连接"
+    }
+
+    var consentLabel: String {
+        if revocationFailed { return "撤回未保存" }
+        if busy { return "正在核对" }
+        guard let record else { return "状态不可读取" }
+        guard record.granted else { return record.generation > 0 ? "已撤回" : "未授权" }
+        guard let site = AdviceDeployment.approved, site.verified else { return "有历史授权" }
+        return site.notice == record.notice ? "已授权" : "需重新确认"
+    }
+
     func invalidateSession() {
         blockedSession = true
         reader?.cancelAdvice()

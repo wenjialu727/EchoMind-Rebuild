@@ -4,6 +4,9 @@ import UIKit
 actor StudyDatabase {
     static let shared = StudyDatabase()
     private var connection: UserStore?
+    private let supportOverride: URL?
+
+    init(support:URL? = nil) { supportOverride = support }
 
     func close() { connection = nil }
 
@@ -14,12 +17,17 @@ actor StudyDatabase {
     func access<T: Sendable>(_ action: @Sendable (UserStore) throws -> T) throws -> T {
         do {
             let fm = FileManager.default
-            let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+            let support = try supportOverride ?? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                      appropriateFor: nil, create: true)
-            let root = support.appendingPathComponent("EchoMind", isDirectory: true)
-            let marker = "EchoMind.installed"
+            #if DEBUG
+            let folder = ProcessInfo.processInfo.arguments.contains("-EchoCourseFlow") ? "EchoMind-CourseTest" : "EchoMind"
+            #else
+            let folder = "EchoMind"
+            #endif
+            let root = support.appendingPathComponent(folder, isDirectory: true)
+            let marker = folder + ".installed"
             let entries = try fm.contentsOfDirectory(atPath: support.path)
-            if !entries.contains("EchoMind") {
+            if !entries.contains(folder) {
                 guard !entries.contains(marker), connection == nil else { throw UserStore.Failure.missing }
                 try fm.createDirectory(at: root, withIntermediateDirectories: false,
                                        attributes: [.protectionKey: FileProtectionType.complete])
@@ -56,6 +64,7 @@ struct ReaderDestination: Identifiable {
 @MainActor
 @Observable
 final class StudyData {
+    var libraryRoute = LibraryRoute()
     var reviewing: ReviewRoute?
     var reading: ReaderDestination?
     private(set) var page: PageSnapshot?
@@ -124,31 +133,88 @@ struct DataNotice: View {
     }
 }
 
+extension MaterialPreview {
+    var listening:Bool { kind == "listening" }
+    var symbol:String { listening ? "headphones" : (source == "image" ? "photo" : "book") }
+    var sourceTitle:String {
+        if listening { return "听力 · 带原文" }
+        switch source {
+        case "image": return "阅读 · 图片"
+        case "sample": return "阅读 · 体验"
+        default: return "阅读 · 文本"
+        }
+    }
+
+    @MainActor var meter:(title:String,fraction:Double?) {
+        if state == "new" { return ("未开始",nil) }
+        if state == "done" { return ("已完成",nil) }
+        if listening {
+            guard audio_key == "A01-v1", let duration = ListeningResource.durationMS else { return ("仅原稿",nil) }
+            guard let value = HomePosition.playback(play_ms ?? 0,duration:duration) else { return ("位置不可用",nil) }
+            return (value.title,value.fraction)
+        }
+        if let percent { return ("\(percent)%",Double(percent)/100) }
+        if let anchor_u16, anchor_u16 > 0 { return ("位置不可用",nil) }
+        return ("正文开头",nil)
+    }
+}
+
 struct MaterialRow: View {
     let item: MaterialPreview
     @Environment(StudyData.self) private var data
+    @Environment(\.dynamicTypeSize) private var size
     var body: some View {
-        Button { data.reading = ReaderDestination(material:item.id) } label: { row }
-            .buttonStyle(.plain)
+        let tint = item.listening ? Theme.listening : Theme.blue
+        let meter = item.meter
+        Button { data.reading = ReaderDestination(material:item.id) } label: {
+            VStack(alignment:.leading,spacing:10) {
+                HStack {
+                    Label(item.sourceTitle,systemImage:item.symbol).font(.subheadline.weight(.medium))
+                    Spacer()
+                    Image(systemName:"chevron.right").font(.footnote.bold())
+                        .frame(width:28,height:28).background(Theme.surface.opacity(0.8),in:Circle())
+                }.foregroundStyle(tint)
+                Text(item.title).font(.title3.bold()).lineLimit(size.isAccessibilitySize ? nil : 1)
+                if item.listening {
+                    Text(meter.fraction == nil ? "可先阅读英文原稿" : "打开后，点播放开始听").foregroundStyle(Theme.secondary)
+                } else {
+                    Text(item.excerpt).font(.system(.body,design:.serif)).lineLimit(2,reservesSpace:true)
+                        .lineSpacing(3).foregroundStyle(Theme.secondary)
+                }
+                Spacer(minLength:4)
+                HStack {
+                    Text("上次位置")
+                    Spacer()
+                    Text(meter.title).fontWeight(.semibold).monospacedDigit()
+                }.font(.footnote).foregroundStyle(tint)
+                if let value = meter.fraction { ProgressView(value:value).tint(tint) }
+            }.multilineTextAlignment(.leading)
+                .padding(.horizontal,18).padding(.vertical,17)
+                .frame(maxWidth:.infinity,minHeight:194,alignment:.leading)
+                .background(item.listening ? Theme.listeningSurface : Theme.selection,
+                            in:RoundedRectangle(cornerRadius:Theme.corner))
+        }.buttonStyle(.plain)
             .accessibilityLabel(item.title)
+            .accessibilityValue("\(item.sourceTitle)，上次位置 \(meter.title)")
             .accessibilityIdentifier("reading.open")
-
     }
-    private var row: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(item.title, systemImage: item.kind == "listening" ? "headphones" : "book")
-                .font(.headline).lineLimit(2)
-            Text(item.excerpt).font(.system(.body, design: .serif)).lineLimit(3)
-            if item.state == "done" {
-                Text("已完成").foregroundStyle(Theme.secondary)
-            } else if let ms = item.play_ms {
-                Text("上次播放至 \(ms / 1000) 秒").foregroundStyle(Theme.secondary)
-            } else if item.anchor_u16 != nil {
-                Text("阅读中").foregroundStyle(Theme.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(18)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+}
+
+struct DraftShortcut: View {
+    @Environment(TextFlow.self) private var flow
+    let title:String?
+    var body: some View {
+        Button { flow.start() } label: {
+            HStack(spacing:8) {
+                Image(systemName:"square.and.pencil")
+                Text("继续编辑草稿").font(.subheadline.weight(.medium))
+                if let title, !title.isEmpty { Text(title).font(.footnote).lineLimit(1) }
+                Spacer(minLength:0)
+                Image(systemName:"chevron.right").font(.caption)
+            }.padding(.horizontal,14).frame(minHeight:46)
+                .foregroundStyle(Theme.listening)
+                .background(Theme.listeningSurface,in:RoundedRectangle(cornerRadius:14))
+        }.buttonStyle(.plain).accessibilityIdentifier("draft.resume")
     }
 }
 
@@ -189,9 +255,6 @@ struct CollectionPage: View {
                         if let page = data.page {
                             switch section {
                             case .library:
-                                if let draft = page.draft {
-                                    if draft { Button { flow.start() } label: { Label("继续编辑草稿",systemImage:"doc.text") }.frame(minHeight:44) }
-                                } else { DataNotice(message: "草稿暂时无法读取") }
                                 if let items = page.library {
                                     MaterialLibrary(items:items)
                                 } else { DataNotice(message: "材料暂时无法读取") }
@@ -206,7 +269,7 @@ struct CollectionPage: View {
                             }
                         } else { DataNotice(message: "正在读取学习数据") }
                     }.padding(20)
-                }
+                }.id(section == .library ? data.libraryRoute.top : nil)
             }
         }
         .paperPage().navigationTitle(section.title)

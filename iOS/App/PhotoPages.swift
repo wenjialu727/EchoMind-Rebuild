@@ -59,15 +59,37 @@ private struct OriginalPhotoPage: View {
 
 struct PhotoComparison: View {
     let flow: TextFlow
+    @State private var caret:NSRange?
+    @State private var savedOffset:CGPoint = .zero
+    @State private var resumeTyping = false
     var body: some View {
         @Bindable var model = flow.photo
+        HStack {
+            Label("原图对照",systemImage:"photo").font(.headline)
+            Spacer()
+            Button(model.thumbnail == nil ? "重新选图" : "换图或调整") {
+                flow.editor?.resignFirstResponder()
+                flow.adjustPhoto()
+            }.frame(minHeight:44).disabled(flow.composing)
+                .accessibilityHint("可重新选择图片、调整识别范围或重新识别英文")
+        }
         if let image = model.thumbnail {
-            Button { model.comparing = true } label: {
+            Button {
+                caret = flow.editor?.selectedRange
+                savedOffset = flow.editor?.contentOffset ?? .zero
+                resumeTyping = flow.editor?.isFirstResponder ?? false
+                flow.editor?.resignFirstResponder()
+                model.comparing = true
+            } label: {
                 Image(uiImage:image).resizable().scaledToFit().frame(maxWidth:.infinity).frame(height:148)
                     .background(Theme.surface,in:RoundedRectangle(cornerRadius:16))
+                    .overlay(alignment:.bottomTrailing) {
+                        Image(systemName:"plus.magnifyingglass").foregroundStyle(Theme.blue)
+                            .padding(10).background(.regularMaterial,in:Circle()).padding(6)
+                    }
             }
-            .accessibilityLabel("放大查看识别图")
-            .fullScreenCover(isPresented:$model.comparing) {
+            .disabled(flow.composing).accessibilityLabel("放大查看识别图").accessibilityIdentifier("photo.compare")
+            .fullScreenCover(isPresented:$model.comparing,onDismiss:restoreEditor) {
                 NavigationStack {
                     PhotoZoom(image:image).navigationTitle("原图对照").navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -77,9 +99,17 @@ struct PhotoComparison: View {
                         }
                 }
             }
+        } else if !flow.busy {
+            Text("原图不可用。校对文字仍保留，重新选图后可以继续保存。")
+                .font(.footnote).foregroundStyle(Theme.destructive)
         }
-        Button("调整范围、换图或重新识别") { flow.adjustPhoto() }
-            .frame(minHeight:44).disabled(flow.composing)
+    }
+
+    private func restoreEditor() {
+        guard let editor = flow.editor, let caret, NSMaxRange(caret) <= editor.text.utf16.count else { return }
+        if resumeTyping { editor.becomeFirstResponder() }
+        editor.selectedRange = caret
+        editor.setContentOffset(savedOffset,animated:false)
     }
 }
 

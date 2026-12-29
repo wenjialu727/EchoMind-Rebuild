@@ -76,6 +76,19 @@ final class ServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testAudioResourceSelection() throws {
+        let path = FileManager.default.temporaryDirectory
+        let a = path.appendingPathComponent("A01-v1.wav")
+        let b = path.appendingPathComponent("A01-v1.m4a")
+        XCTAssertNil(ListeningResource.resolve("A01-v1",[]))
+        XCTAssertNil(ListeningResource.resolve("A01-v1",[a,b]))
+        XCTAssertNil(ListeningResource.resolve("A01-v2",[a]))
+        XCTAssertNil(ListeningResource.resolve("A01-v1",[path.appendingPathComponent("other.wav")]))
+        XCTAssertEqual(ListeningResource.resolve("A01-v1",[a]),a)
+        XCTAssertEqual(ListeningResource.resolve("A01-v1",[b]),b)
+    }
+
+    @MainActor
     func testLocalPlayer() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
         defer { try? FileManager.default.removeItem(at: url) }

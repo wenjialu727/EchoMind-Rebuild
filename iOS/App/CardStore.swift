@@ -13,6 +13,13 @@ struct MovePlan: Sendable, Identifiable {
     let source: WordOrigin
     let choice: WordChoice
     let target: CardStamp?
+    var requiresLatest = false
+}
+
+struct MoveCandidate: Sendable, Identifiable {
+    let meaning:String
+    let plan:MovePlan
+    var id:String { plan.from.id }
 }
 
 private enum ManagementSQL {
@@ -87,16 +94,52 @@ extension UserStore {
     }
 
     func move(_ plan:MovePlan) throws {
+        _ = try applyMove(plan)
+    }
+
+    // Only offer cards bound to this exact live occurrence in the current text.
+    func moveCandidates(_ book:ReadingBook,word:TextRange,choice:WordChoice) throws -> [MoveCandidate] {
+        try queue.read { db in
+            let doc = book.doc
+            guard !book.preview,
+                  let source = try WordOrigin.fetchOne(db,sql:"""
+                    SELECT o.*,m.title FROM occurrence o JOIN material m ON m.id=o.live_id
+                    WHERE o.live_id=? AND o.live_no=? AND m.current_no=o.live_no
+                      AND o.word_start=? AND o.word_length=?
+                    """,arguments:[doc.id,doc.version,word.start,word.length]),
+                  source.context.verifies(ReadingIndex(text:doc.body,material:doc.id,version:doc.version))
+            else { throw LearningFailure.changed }
+            let options = try Row.fetchAll(db,sql:"""
+                SELECT l.id,l.meaning FROM card_context c JOIN learning_card l ON l.id=c.card_id
+                WHERE c.occurrence_id=? ORDER BY c.added_at,c.rowid
+                """,arguments:[source.id])
+            let target = try Self.destination(choice,db)
+            return try options.compactMap { row -> MoveCandidate? in
+                let id:String = row["id"]
+                guard target?.id != id else { return nil }
+                let from = try Self.cardStamp(id,db)
+                return MoveCandidate(meaning:row["meaning"],plan:MovePlan(
+                    from:from,source:source,choice:choice,target:target,requiresLatest:true))
+            }
+        }
+    }
+
+    func applyMove(_ plan:MovePlan) throws -> String {
         try queue.write { db in
             let old = plan.from.id
             if let row = try Row.fetchOne(db,sql:"SELECT kind,card_id,second_card_id FROM operation_receipt WHERE operation_id=?",arguments:[plan.id]) {
                 guard (row["kind"] as String) == "move",(row["card_id"] as String?) == old,
                       let target:String = row["second_card_id"],plan.target == nil || plan.target?.id == target else { throw LearningFailure.changed }
-                return
+                return target
             }
             try Self.validate(plan.from,plan.source,db)
+            if plan.requiresLatest {
+                guard let live = plan.source.live_id,
+                      try Int.fetchOne(db,sql:"SELECT current_no FROM material WHERE id=?",arguments:[live]) == plan.source.version_no
+                else { throw LearningFailure.changed }
+            }
             guard try Self.destination(plan.choice,db) == plan.target else { throw LearningFailure.changed }
-            if plan.target?.id == old { return }
+            if plan.target?.id == old { return old }
             let now = Int64(Date().timeIntervalSince1970*1000)
             let next = try Self.resolveCard(plan.choice,surface:plan.source.surface,now:now,db:db)
             try db.execute(sql:"INSERT INTO card_context VALUES (?,?,?) ON CONFLICT(card_id,occurrence_id) DO NOTHING",arguments:[next,plan.source.id,now])
@@ -108,6 +151,19 @@ extension UserStore {
             try Self.retire(old,db)
             try db.execute(sql:"UPDATE learning_card SET revision=revision+1 WHERE id IN (?,?)",arguments:[old,next])
             try db.execute(sql:"INSERT INTO operation_receipt(operation_id,kind,card_id,second_card_id,committed_at) VALUES(?,'move',?,?,?)",arguments:[plan.id,old,next,now])
+            return next
+        }
+    }
+
+    func sourceVersions(_ card:String) throws -> [String:Int] {
+        try queue.read { db in
+            let versions = try Row.fetchAll(db,sql:"""
+                SELECT o.id,m.current_no FROM card_context c JOIN occurrence o ON o.id=c.occurrence_id
+                JOIN material m ON m.id=o.live_id WHERE c.card_id=?
+                """,arguments:[card])
+            var result:[String:Int] = [:]
+            for row in versions { result[row["id"] as String] = row["current_no"] as Int }
+            return result
         }
     }
 

@@ -13,7 +13,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_ax_startup_only(self):
         from simulator_retry import startup_failure
-        log = "Executed 91 tests, with 0 failures\nEchoUITests-Runner Failed to initialize for UI testing: Timed out waiting for AX loaded notification"
+        log = "Executed 102 tests, with 0 failures\nEchoUITests-Runner Failed to initialize for UI testing: Timed out waiting for AX loaded notification"
         self.assertTrue(startup_failure(log))
         self.assertFalse(startup_failure(log + "\nTest Case '-[EchoUITests.LaunchTests testFourTabsAndReturn]' started."))
         self.assertFalse(startup_failure(log + "\nTest Case 'bad' failed (1 second)."))

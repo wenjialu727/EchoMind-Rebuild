@@ -18,8 +18,9 @@ enum ProxyTransport {
         return config
     }
 
-    static func accepts(_ status: Int, type: String?, encoding: String?, count: Int) -> Bool {
+    static func accepts(_ status: Int, type: String?, encoding: String?, count: Int, charset:String? = nil) -> Bool {
         status == 200 && type?.lowercased() == "application/json"
+            && (charset == nil || charset?.lowercased() == "utf-8")
             && (encoding == nil || encoding?.lowercased() == "identity") && (1...4096).contains(count)
     }
 
@@ -41,9 +42,12 @@ enum ProxyTransport {
     #endif
 
     @MainActor static func submit(_ packet:AdvicePacket) async throws -> Data {
+        try Task.checkCancellation()
         guard let site = AdviceDeployment.approved,site.verified,
               AdviceAccess.shared.permits(site.notice),
               AdviceAccess.shared.record?.generation == packet.original.consentRevision,
+              let reader = AdviceAccess.shared.reader, reader.advising,
+              reader.adviceSnapshot(id:packet.original.requestID,generation:packet.original.consentRevision) == packet.original,
               let token = site.session() else { throw Failure.unavailable }
         return try await send(packet,to:site.url,config:configuration(),token:token,notice:site.notice)
     }
@@ -62,8 +66,9 @@ enum ProxyTransport {
         try Task.checkCancellation()
         let (stream,response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse, http.url == url,
+              [200,400,401,403,409,413,415,429,502,503,504].contains(http.statusCode),
               accepts(200, type: http.mimeType,
-                      encoding: http.value(forHTTPHeaderField: "Content-Encoding"), count: 1),
+                      encoding: http.value(forHTTPHeaderField: "Content-Encoding"), count: 1, charset:http.textEncodingName),
               http.expectedContentLength <= 4096 else { throw Failure.invalid }
         var result = Data()
         for try await byte in stream {

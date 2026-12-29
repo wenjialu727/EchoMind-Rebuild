@@ -69,18 +69,7 @@ final class PhotoEditor {
             defer { flow.busy = false }
             do {
                 guard let data = try await item.loadTransferable(type:Data.self) else { throw ScanFailure.image }
-                let upright = UIImage(cgImage:try SavedPhoto.preview(data))
-                if flow.draft.revision == 0 {
-                    let first = flow.draft
-                    let draft = try await StudyDatabase.shared.access {
-                        try $0.bindPhoto(first,data:data,region:PhotoRegion(),body:"")
-                    }
-                    flow.draft = draft
-                    try restore(SavedPhoto(data:data,region:PhotoRegion()),asset:draft.asset_id)
-                } else {
-                    candidate = Candidate(id:UUID().uuidString,data:data,upright:upright)
-                    region = PhotoRegion()
-                }
+                try await receive(data,flow:flow)
             } catch StoreLayout.Failure.capacity {
                 problem = "存储空间不足，请释放空间后重新选图。旧稿未更改。"
             } catch {
@@ -89,8 +78,28 @@ final class PhotoEditor {
         }
     }
 
-    func scan(flow:TextFlow) {
-        guard let candidate, !flow.busy, !scanning else { return }
+    /// PhotosPicker only supplies bytes. Initial import and replacement both validate the actual image.
+    func receive(_ data:Data,flow:TextFlow) async throws {
+        guard flow.photo === self, flow.screen == .adjusting else { throw ImportFailure.stale }
+        cancel()
+        let upright = UIImage(cgImage:try SavedPhoto.preview(data))
+        if flow.draft.revision == 0 {
+            let first = flow.draft
+            let draft = try await flow.database.access {
+                try $0.bindPhoto(first,data:data,region:PhotoRegion(),body:"")
+            }
+            flow.draft = draft
+            try restore(SavedPhoto(data:data,region:PhotoRegion()),asset:draft.asset_id)
+        } else {
+            candidate = Candidate(id:UUID().uuidString,data:data,upright:upright)
+            region = PhotoRegion()
+        }
+    }
+
+    @discardableResult
+    func scan(flow:TextFlow) -> Task<Void,Never>? {
+        guard let candidate, flow.photo === self, flow.screen == .adjusting,
+              !flow.busy, !scanning else { return nil }
         cancel()
         problem = nil
         let source = SavedPhoto(data:candidate.data,region:region)
@@ -109,7 +118,7 @@ final class PhotoEditor {
             token = nil
             switch result {
             case .success(let text):
-                if flow.draft.body.isEmpty && current.id == original?.id { save(text,flow:flow) }
+                if flow.draft.body.isEmpty && current.id == original?.id { await apply(text,flow:flow) }
                 else { proposed = text }
             case .failure(ScanFailure.empty):
                 problem = "未识别到文字，请调整范围，或改用手填。"
@@ -119,28 +128,31 @@ final class PhotoEditor {
                 problem = "英文识别失败。可调整选区后重试，或手动填写。"
             }
         }
+        return work
     }
 
     func save(_ text:String,flow:TextFlow) {
-        guard let candidate, !flow.busy, !scanning else { return }
+        Task { await apply(text,flow:flow) }
+    }
+
+    func apply(_ text:String,flow:TextFlow) async {
+        guard let candidate, flow.photo === self, flow.screen == .adjusting, !flow.busy, !scanning else { return }
         let base = flow.draft
         let source = SavedPhoto(data:candidate.data,region:region)
         let replace = changedImage
         flow.busy = true
         problem = nil
-        Task {
-            defer { flow.busy = false }
-            do {
-                let value = try await StudyDatabase.shared.access { store in
-                    if replace { return try store.bindPhoto(base,data:source.data,region:source.region,body:text) }
-                    return try store.persist(base,title:base.title,body:text)
-                }
-                flow.edit(value)
-                try restore(source,asset:value.asset_id)
-            } catch {
-                proposed = text
-                problem = "未能保存校对草稿。请检查存储后重试，上一份草稿仍保留。"
+        defer { flow.busy = false }
+        do {
+            let value = try await flow.database.access { store in
+                if replace { return try store.bindPhoto(base,data:source.data,region:source.region,body:text) }
+                return try store.persist(base,title:base.title,body:text)
             }
+            flow.edit(value)
+            try restore(source,asset:value.asset_id)
+        } catch {
+            proposed = text
+            problem = "未能保存校对草稿。请检查存储后重试，上一份草稿仍保留。"
         }
     }
 }

@@ -91,6 +91,14 @@ struct StudyReader: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden()
         .toolbar {
+            if let book = model.book {
+                ToolbarItem(placement:.principal) {
+                    VStack(spacing:1) {
+                        Text(book.doc.title).font(.headline).lineLimit(1)
+                        Text(sourceLabel(book)).font(.caption2).foregroundStyle(Theme.secondary).lineLimit(1)
+                    }.accessibilityElement(children:.combine)
+                }
+            }
             ToolbarItem(placement:.cancellationAction) {
                 Button("关闭") {
                     model.protect { model.stopSound(); model.switchTo(nil); close() }
@@ -113,10 +121,9 @@ struct StudyReader: View {
             Button("继续编辑",role:.cancel) { model.decision(discard:false) }
             Button("放弃",role:.destructive) { model.decision(discard:true) }
         }
-        .alert("此处已收藏其他义项",isPresented:$reader.askingSeparate) {
-            Button("取消",role:.cancel) {}
-            Button("另存义项") { model.confirm(separate:true) }
-        } message: { Text("保留原卡、出处和复习进度，并关联新义项。") }
+        .sheet(isPresented:$reader.askingSeparate) {
+            OccurrenceChoiceSheet(model:model)
+        }
         .confirmationDialog(model.book?.state == "done" ? "恢复到继续学习？" : "确认完成这份材料？",
                             isPresented:$reader.askingFinish,titleVisibility:.visible) {
             Button("确认") { model.complete() }
@@ -134,6 +141,12 @@ struct StudyReader: View {
         }
     }
 
+    private func sourceLabel(_ book:ReadingBook) -> String {
+        if book.preview { return "体验稿 · 收藏后加入材料库" }
+        let kind = book.listening ? "听力原稿" : book.doc.source == "image" ? "图片识别" : "阅读"
+        return "\(kind) · V\(book.doc.version)"
+    }
+
     private var footer: some View {
         VStack(spacing:4) {
             if let error = model.problem {
@@ -143,10 +156,14 @@ struct StudyReader: View {
                 }
             } else if let result = model.saved {
                 HStack {
-                    Text(result.added ? "已收藏到生词本" : "此处已收藏")
-                    Button("查看") { model.detail = result.cardID }.frame(minHeight:44).accessibilityIdentifier("lookup.detail")
-                    Button("收起") { model.saved = nil }.frame(minHeight:44)
+                    Label(model.movedCard ? "已改选这一处" : result.added ? "已收藏到生词本" : "此处已收藏",
+                          systemImage:"checkmark.circle.fill").font(.subheadline).foregroundStyle(Theme.blue)
+                    Spacer()
+                    Button("查看") { model.detail = result.cardID }.frame(minWidth:44,minHeight:44).accessibilityIdentifier("lookup.detail")
+                    Button("收起") { model.saved = nil }.frame(minWidth:44,minHeight:44)
                 }
+                .padding(.horizontal,16).background(Theme.surface,in:RoundedRectangle(cornerRadius:16))
+                .padding(.horizontal,12)
             } else if model.canUndo {
                 Button("已完成 · 撤销") { model.complete() }.frame(minHeight:44)
             } else if model.atEnd && model.book?.state == "active" {
@@ -206,7 +223,7 @@ private struct LookupPanel: View {
             HStack {
                 Text(word).font(.system(.title2,design:.serif).bold()).lineLimit(1)
                 Spacer()
-                Button(model.expanded ? "收起" : "展开") { model.expanded.toggle() }.frame(minHeight:44)
+                Button(model.expanded ? "收起" : "展开") { model.expanded.toggle() }.frame(minWidth:44,minHeight:44)
                 Button { model.pick(nil) } label: { Image(systemName:"xmark.circle.fill").frame(width:44,height:44) }
                     .accessibilityLabel("关闭查词")
             }
@@ -215,7 +232,8 @@ private struct LookupPanel: View {
                     if let context = model.context {
                         Button { model.expanded = true } label: {
                             ContextLine(context:context).lineLimit(model.expanded ? nil : 2)
-                        }.buttonStyle(.plain)
+                                .frame(minHeight:44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityHint("展开完整原句和所有义项")
                     } else { Text("无法核对原句，请重新点词。") }
                     if model.personal {
                         ManualField(model:model).frame(height:104).clipShape(RoundedRectangle(cornerRadius:12))
@@ -232,15 +250,19 @@ private struct LookupPanel: View {
                             Text("离线词典暂不可用，可以手填。")
                             Button("重试查词") { model.lookup() }
                         } else if model.entries.isEmpty { Text("离线词典未收录") }
-                        if !model.entries.isEmpty { AdviceAction(model:model) }
+                        HStack(alignment:.top,spacing:12) {
+                            if !model.entries.isEmpty { AdviceAction(model:model) }
+                            Spacer(minLength:0)
+                            Button { model.personal = true; model.expanded = true; model.selected = nil } label: {
+                                Label("手填释义",systemImage:"square.and.pencil").font(.footnote).frame(minHeight:44)
+                            }.accessibilityIdentifier("lookup.manual")
+                        }
                         ForEach(model.expanded ? model.entries : Array(model.entries.prefix(3))) { entry in
                             candidate(entry)
                         }
                         if model.entries.count > 3 && !model.expanded {
                             Button("全部 \(model.entries.count) 个义项") { model.expanded = true }.frame(minHeight:44)
                         }
-                        Button("手填个人释义") { model.personal = true; model.expanded = true; model.selected = nil }
-                            .frame(minHeight:44)
                         if !model.entries.isEmpty {
                             Text("WordNet 3.0 · Chinese Open WordNet").font(.caption).foregroundStyle(Theme.secondary)
                         }
@@ -272,13 +294,18 @@ private struct LookupPanel: View {
                     }
                     Text("\(entry.lemma) · \(entry.pos)  \(entry.meaning)").foregroundStyle(Theme.ink)
                     if !entry.translations.isEmpty {
-                        Text(entry.gloss).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(model.expanded ? nil : 2)
+                        Text(entry.gloss).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(model.expanded ? nil : 1)
                     }
                 }
-                Spacer()
+                Spacer(minLength:0)
+                if picked {
+                    Text("已选").font(.caption.bold()).foregroundStyle(Theme.blue)
+                        .fixedSize(horizontal:true,vertical:false)
+                }
             }
             .padding(10).frame(minHeight:44)
             .background(picked ? Theme.selection:Theme.paper,in:RoundedRectangle(cornerRadius:14))
+            .overlay { RoundedRectangle(cornerRadius:14).stroke(Theme.blue,lineWidth:picked ? 1.5 : 0) }
         }.buttonStyle(.plain).accessibilityAddTraits(picked ? .isSelected : [])
             .accessibilityIdentifier("sense."+entry.key)
     }

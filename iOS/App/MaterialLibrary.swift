@@ -24,7 +24,7 @@ struct MaterialLibrary: View {
     @Environment(StudyData.self) private var data
     @Environment(TextFlow.self) private var flow
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var filter = "all"
+    private var filter:String { data.libraryRoute.filter }
     @State private var request:MaterialRequest?
     @State private var outcome:LibraryOutcome?
     @State private var saving = false
@@ -34,12 +34,16 @@ struct MaterialLibrary: View {
 
     var body: some View {
         let rows = visible
-        VStack(alignment:.leading,spacing:12) {
-            Picker("材料类型",selection:$filter) {
+        return VStack(alignment:.leading,spacing:12) {
+            Picker("材料类型",selection:Binding(get:{ filter },set:{ data.libraryRoute.select($0) })) {
                 Text("全部").tag("all")
                 Text("阅读").tag("reading")
                 Text("听力").tag("listening")
             }.pickerStyle(.segmented).frame(minHeight:44)
+            .accessibilityIdentifier("library.filter")
+            if let draft = data.page?.draft {
+                if draft { DraftShortcut(title:data.page?.draftTitle) }
+            } else { DataNotice(message:"草稿暂时无法读取") }
             if let outcome {
                 HStack {
                     Text(outcome.message).font(.subheadline)
@@ -54,11 +58,10 @@ struct MaterialLibrary: View {
             }
             if rows.isEmpty {
                 if items.isEmpty {
-                    Button { flow.menu = true } label: {
-                        Label("新建第一份材料",systemImage:"plus").frame(minHeight:44)
-                    }
+                    Text("点右上角加号导入材料，或先体验下面的内容。")
+                        .font(.subheadline).foregroundStyle(Theme.secondary)
                 } else {
-                    Button("该类型还没有材料，显示全部") { filter = "all" }.frame(minHeight:44)
+                    Button("该类型还没有材料，显示全部") { data.libraryRoute.all() }.frame(minHeight:44)
                 }
             } else {
                 Text("\(rows.count) 份材料").font(.subheadline).foregroundStyle(Theme.secondary)
@@ -72,10 +75,6 @@ struct MaterialLibrary: View {
             if filter != "listening" { ReadingCard() }
             if filter != "reading" { ListeningButton() }
         }
-        .onChange(of:items.map(\.id)) { old,new in
-            if filter != "all", let id = new.first(where:{ !old.contains($0) }),
-               let added = items.first(where:{ $0.id == id }), added.kind != filter { filter = "all" }
-        }
         .sheet(item:$request) { job in
             MaterialSheet(job:job) { result in
                 if job.action == .erase, flow.notice?.id == job.material { flow.notice = nil }
@@ -87,15 +86,18 @@ struct MaterialLibrary: View {
 
     private func line(_ item:MaterialPreview) -> some View {
         let listening = item.kind == "listening"
+        let meter = item.meter
+        let tint = listening ? Theme.listening : Theme.blue
         return HStack(spacing:4) {
             Button { data.reading = ReaderDestination(material:item.id) } label: {
                 HStack(spacing:12) {
-                    Image(systemName:listening ? "headphones":"book")
-                        .font(.title2).foregroundStyle(Theme.blue).frame(width:45,height:52)
-                        .background(Theme.selection,in:RoundedRectangle(cornerRadius:12))
+                    Image(systemName:item.symbol)
+                        .font(.title2).foregroundStyle(tint).frame(width:45,height:52)
+                        .background(listening ? Theme.listeningSurface : Theme.selection,in:RoundedRectangle(cornerRadius:12))
                     VStack(alignment:.leading,spacing:6) {
                         Text(item.title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                        Text(summary(item)).font(.footnote).foregroundStyle(Theme.secondary)
+                        Text("\(item.sourceTitle) · \(meter.title)").font(.footnote).foregroundStyle(Theme.secondary)
+                        if let value = meter.fraction { ProgressView(value:value).tint(tint) }
                     }
                     Spacer(minLength:0)
                 }.multilineTextAlignment(.leading).contentShape(Rectangle()).frame(minHeight:68)
@@ -109,17 +111,6 @@ struct MaterialLibrary: View {
                 Image(systemName:"ellipsis").font(.title3).frame(width:44,height:44)
             }.accessibilityLabel("\(item.title)，更多操作").accessibilityIdentifier("library.more")
         }.padding(.leading,14).padding(.trailing,6).padding(.vertical,9)
-    }
-
-    private func summary(_ item:MaterialPreview) -> String {
-        let prefix = item.kind == "listening" ? "听力 · " : "阅读 · "
-        switch item.state {
-        case "done": return prefix + "已完成"
-        case "new": return prefix + "未开始"
-        default:
-            if let ms = item.play_ms { return prefix + "上次播放至 \(ms / 1000) 秒" }
-            return prefix + "学习中"
-        }
     }
 
     private func present(_ action:MaterialAction,_ item:MaterialPreview) {
@@ -226,7 +217,7 @@ private struct MaterialSheet: View {
         case .erase:
             Text("将删除 \(item.version) 个正文版本和这份材料的学习进度。")
             if item.asset != nil { Text("应用内的原图也会删除，相册不受影响。") }
-            if item.kind == "listening" { Text("内置音频仍可体验。") }
+            if item.kind == "listening" { Text(ListeningResource.available ? "内置音频仍可体验。" : "体验入口仍保留英文原稿，当前没有可用音频。") }
             Text("保留 \(item.origins.count) 处原句快照、生词卡和复习进度。删除后仅可查看快照。")
             Button("删除材料",role:.destructive) { confirmErase = true }
                 .buttonStyle(.bordered).disabled(stale)

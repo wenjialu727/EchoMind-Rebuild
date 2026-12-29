@@ -36,7 +36,8 @@ struct ReviewPanel: View {
                 Text("到期 \(value.due) · 可新学 \(value.fresh)").font(.headline)
                 Text("已完成 \(value.completed) · 新学已用 \(value.used)/5").foregroundStyle(Theme.secondary)
                 if value.completed > 0 {
-                    Text("首答正确 \(value.right)/\(value.completed) · 订正成功 \(value.corrected)/\(value.fixed)")
+                    Text("首答正确 \(value.right)/\(value.completed) · " +
+                         (value.fixed == 0 ? "订正成功 —" : "订正成功 \(value.corrected)/\(value.fixed)"))
                         .font(.subheadline)
                 }
                 if page.active || page.remaining > 0 {
@@ -227,7 +228,7 @@ struct ReviewScreen: View {
                     VStack(alignment:.leading,spacing:12) {
                         Text(q.word).font(.system(.largeTitle,design:.serif).bold())
                         if let origin = q.source {
-                            ContextLine(context:origin.context)
+                            ContextLine(context:origin.context,style:.title2)
                                 .accessibilityLabel("原句 \(origin.sentence)，目标 \(origin.surface)")
                         }
                     }
@@ -284,7 +285,10 @@ struct ReviewScreen: View {
             Text("目标词义 · \(q.meaning ?? "")").font(.headline)
             Text("你的回答 · \(q.response ?? "")")
             if let due = q.due { Text("下次复习 \(due)").foregroundStyle(Theme.secondary) }
-            if let fixed = q.correction { Text(fixed ? "订正正确" : "订正仍有误").font(.headline) }
+            if let fixed = q.correction {
+                Text(fixed ? "订正正确" : "订正仍有误").font(.headline).foregroundStyle(Theme.blue)
+                    .accessibilityIdentifier("review.corrected")
+            }
             else if !good && q.day == page.day {
                 Button("再练一次") { perform(.correct(q.token.id,q.token)) }
                     .frame(minHeight:44).accessibilityIdentifier("review.retry")
@@ -317,6 +321,40 @@ struct ReviewScreen: View {
         }
     }
 
+    private func mistake(_ item:ReviewMistake) -> some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Text(item.word).font(.system(.title2,design:.serif).bold())
+                Spacer()
+                if let fixed = item.corrected {
+                    Label(fixed ? "订正正确" : "订正仍有误",systemImage:fixed ? "checkmark.circle" : "xmark.circle")
+                        .font(.footnote.weight(.medium)).foregroundStyle(fixed ? Theme.blue : Theme.destructive)
+                }
+            }
+            if let source = item.source { ContextLine(context:source.context) }
+            Text("首答 · \(item.response)").foregroundStyle(Theme.secondary)
+            Text("目标义 · \(item.meaning)").font(.headline)
+            if let origin = item.source {
+                if origin.live_id == nil {
+                    Text("\(origin.title) · 原材料已删除，仅保留原句快照")
+                        .font(.footnote).foregroundStyle(Theme.secondary)
+                } else {
+                    NavigationLink { HistoryPage(source:origin) } label: {
+                        Label("回看原文 · \(origin.title) V\(origin.version_no)",systemImage:"book")
+                            .frame(minHeight:44)
+                    }.accessibilityIdentifier("review.original")
+                        .accessibilityLabel("回看原文，\(origin.title)，\(origin.sentence)")
+                }
+            }
+            if item.enabled {
+                Button("再练一次") { perform(.correct(item.id,nil)) }
+                    .frame(minHeight:44).accessibilityIdentifier("review.retry")
+                    .accessibilityLabel("再练一次，\(item.word)，\(item.meaning)")
+            } else if item.corrected == nil { Text("暂不可订正").foregroundStyle(Theme.secondary) }
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
+            .background(Theme.surface,in:RoundedRectangle(cornerRadius:18))
+    }
+
     private func results(_ page:ReviewPage) -> some View {
         let t = page.totals
         return ScrollView {
@@ -326,25 +364,18 @@ struct ReviewScreen: View {
                 if t.completed > 0 {
                     VStack(alignment:.leading,spacing:10) {
                         Text("首答正确").font(.headline)
-                        Text("\(t.right) / \(t.completed)").font(.largeTitle.bold()).monospacedDigit()
+                        Text(verbatim:"\(t.right) / \(t.completed)").font(.largeTitle.bold()).monospacedDigit()
+                            .foregroundStyle(Theme.blue)
                             .accessibilityIdentifier("review.score")
                         Text("到期 \(t.completed - t.used) · 新学 \(t.used) · 自评 \(t.selfRated)")
                         Text(t.corrected == 0 ? "订正成功 —" : "订正成功 \(t.fixed) / \(t.corrected)")
+                        Divider()
+                        Text("新学已用 \(t.used)/5 · 剩余任务 \(page.remaining)")
+                            .font(.subheadline).foregroundStyle(Theme.secondary)
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(18)
                         .background(Theme.surface,in:RoundedRectangle(cornerRadius:20))
                     if !page.errors.isEmpty { Text("首答错题").font(.headline) }
-                    ForEach(page.errors) { item in
-                        VStack(alignment:.leading,spacing:8) {
-                            Text(item.word).font(.system(.title2,design:.serif).bold())
-                            Text(item.meaning)
-                            if let fixed = item.corrected { Text(fixed ? "订正正确" : "订正仍有误") }
-                            else if item.enabled {
-                                Button("再练一次") { perform(.correct(item.id,nil)) }
-                                    .frame(minHeight:44).accessibilityIdentifier("review.retry")
-                            } else { Text("暂不可订正").foregroundStyle(Theme.secondary) }
-                        }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
-                            .background(Theme.surface,in:RoundedRectangle(cornerRadius:18))
-                    }
+                    ForEach(page.errors) { item in mistake(item) }
                     if t.completed - t.right > page.errors.count {
                         Text("已删除的学习卡仅保留匿名统计。").foregroundStyle(Theme.secondary)
                     }

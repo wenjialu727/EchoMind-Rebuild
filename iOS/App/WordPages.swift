@@ -2,8 +2,9 @@ import SwiftUI
 
 struct ContextLine: View {
     let context: ReadingContext
+    var style:Font.TextStyle = .body
     var body: some View {
-        Text(styled).font(.system(.body,design:.serif)).lineSpacing(5)
+        Text(styled).font(.system(style,design:.serif)).lineSpacing(5)
             .frame(maxWidth:.infinity,alignment:.leading)
     }
     private var styled: AttributedString {
@@ -25,6 +26,7 @@ struct ContextLine: View {
 
 struct WordList: View {
     let words: [WordPreview]
+    @Environment(\.dynamicTypeSize) private var type
     @State private var query = ""
     var body: some View {
         let key = query.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
@@ -39,6 +41,10 @@ struct WordList: View {
                 }
             }.padding(.horizontal,12).frame(minHeight:46).background(Theme.surface,in:RoundedRectangle(cornerRadius:14))
             if filtered.isEmpty { Text("没有匹配的生词").foregroundStyle(Theme.secondary) }
+            else {
+                Text("\(filtered.count) 个义项 · 按最近收藏排列")
+                    .font(.subheadline).foregroundStyle(Theme.secondary)
+            }
             LazyVStack(spacing:2) {
                 ForEach(filtered) { word in
                     NavigationLink {
@@ -47,11 +53,14 @@ struct WordList: View {
                         HStack {
                             VStack(alignment:.leading,spacing:5) {
                                 Text(word.display_word).font(.system(.title2,design:.serif))
-                                Text(word.meaning).lineLimit(2).foregroundStyle(Theme.secondary)
+                                Text(word.meaning).lineLimit(type.isAccessibilitySize ? nil : 2).foregroundStyle(Theme.secondary)
                             }
                             Spacer()
                             VStack(alignment:.trailing,spacing:6) {
                                 Text(word.paused ? "已暂停" : (word.due_day == nil ? "未学" : "学习中"))
+                                    .foregroundStyle(word.paused ? Theme.secondary : Theme.blue)
+                                    .padding(.horizontal,8).padding(.vertical,4)
+                                    .background(Theme.selection,in:Capsule())
                                 Text("\(word.origins) 处")
                             }.font(.footnote).foregroundStyle(Theme.secondary)
                             Image(systemName:"chevron.right").font(.caption).foregroundStyle(Theme.secondary)
@@ -74,6 +83,7 @@ struct WordDetail: View {
     @State private var warning: String?
     @State private var operation = UUID().uuidString
     @State private var item: CardInfo?
+    @State private var versions:[String:Int] = [:]
     @State private var failed = false
     @State private var retry = 0
     var body: some View {
@@ -84,26 +94,19 @@ struct WordDetail: View {
                         Text(item.word).font(.system(.largeTitle,design:.serif).bold())
                         Text(item.meaning).font(.title3)
                         Text(item.kind == "dictionary" ? "本地词典 · WordNet" : "个人释义").foregroundStyle(Theme.secondary)
-                        Text(item.paused ? "已暂停" : "等级 \(item.level) · " + (item.due.map { "下次复习 \($0)" } ?? "尚未学习"))
+                        Divider()
+                        Text("等级 \(item.level) · " + (item.due.map { "下次复习 \($0)" } ?? "尚未学习"))
                             .font(.subheadline)
+                        Button { action = "pause" } label: {
+                            Label(item.paused ? "恢复复习" : "暂停复习",systemImage:item.paused ? "play.circle" : "pause.circle")
+                                .frame(minHeight:44)
+                        }.disabled(busy).accessibilityIdentifier("word.pause")
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
                         .background(Theme.surface,in:RoundedRectangle(cornerRadius:20))
                     Text("原始语境 · \(item.sources.count)").font(.headline)
                     if item.sources.isEmpty { Text("暂无关联出处，学习进度已保留。") }
-                    ForEach(item.sources) { source in
-                        VStack(alignment:.leading,spacing:12) {
-                            Text(source.title).font(.headline)
-                            Text((source.source_kind == "reading" ? "阅读" : "听力") + " · V\(source.version_no)")
-                                .font(.footnote).foregroundStyle(Theme.secondary)
-                            ContextLine(context:source.context)
-                            if source.live_id == nil {
-                                Text("原材料已删除，保留收藏时的原句。").foregroundStyle(Theme.secondary)
-                            } else {
-                                NavigationLink("回看原文") { HistoryPage(source:source) }
-                                    .frame(minHeight:44).foregroundStyle(Theme.blue).accessibilityIdentifier("word.original")
-                            }
-                            Button("改选这一处") { selected = source }.frame(minHeight:44)
-                        }.padding(16).background(Theme.surface,in:RoundedRectangle(cornerRadius:20))
+                    ForEach(Array(item.sources.enumerated()),id:\.element.id) { index,source in
+                        sourceCard(source,index:index+1)
                     }
                 }.padding(18)
             } else if failed {
@@ -116,7 +119,6 @@ struct WordDetail: View {
             if let item {
                 ToolbarItem(placement:.primaryAction) {
                     Menu {
-                        Button(item.paused ? "恢复复习":"暂停复习") { action = "pause" }
                         Button("永久删除",role:.destructive) { operation = UUID().uuidString; action = "delete" }
                     } label: { Image(systemName:"ellipsis.circle").frame(width:44,height:44) }
                     .accessibilityLabel("学习卡操作").disabled(busy)
@@ -149,9 +151,45 @@ struct WordDetail: View {
         .task(id:retry) {
             failed = false
             let cardID = id
-            do { item = try await StudyDatabase.shared.access { try $0.card(cardID) } }
+            do {
+                let loaded = try await StudyDatabase.shared.access { store in
+                    (try store.card(cardID),try store.sourceVersions(cardID))
+                }
+                guard !Task.isCancelled else { return }
+                versions = loaded.1
+                item = loaded.0
+            }
             catch { item = nil; failed = true }
         }
+    }
+
+    private func sourceCard(_ source:WordOrigin,index:Int) -> some View {
+        let version = versions[source.id]
+        let kind = source.source_kind == "reading" ? "阅读" : "听力"
+        let label = "第 \(index) 处，\(source.title)，\(source.sentence)"
+        let status = source.live_id == nil ? "快照" : version == source.version_no ? "当前版本" : "历史版本"
+        return VStack(alignment:.leading,spacing:12) {
+            Text(source.title).font(.headline)
+            Label("\(kind) · \(status) V\(source.version_no)",
+                  systemImage:source.live_id == nil ? "doc.text" : version == source.version_no ? "book" : "clock.arrow.circlepath")
+                .font(.footnote.weight(.medium)).foregroundStyle(Theme.blue)
+            ContextLine(context:source.context)
+            if source.live_id == nil {
+                Text("原材料已删除，保留收藏时的原句。").font(.subheadline).foregroundStyle(Theme.secondary)
+            }
+            Divider()
+            HStack(spacing:14) {
+                if source.live_id != nil {
+                    NavigationLink("回看原文") { HistoryPage(source:source) }
+                        .frame(minHeight:44).foregroundStyle(Theme.blue)
+                        .accessibilityLabel("回看原文，\(label)").accessibilityIdentifier("word.original")
+                    Spacer()
+                }
+                Button("改选这一处") { selected = source }.frame(minHeight:44).disabled(busy)
+                    .accessibilityLabel("改选，\(label)").accessibilityIdentifier("word.move")
+            }
+        }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
+            .background(Theme.surface,in:RoundedRectangle(cornerRadius:20))
     }
 
     private func apply(_ info:CardInfo,delete:Bool) {
@@ -187,6 +225,7 @@ struct HistoryPage: View {
                 ContextLine(context:source.context).padding(20)
             } else { ProgressView() }
         }.paperPage().navigationTitle(source.title).navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden,for:.tabBar)
         .task {
             let origin = source
             do { past = try await StudyDatabase.shared.access { try $0.history(origin) } }

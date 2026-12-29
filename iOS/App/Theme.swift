@@ -12,6 +12,8 @@ enum Theme {
     static let highlight = pair(0xFFE29C, 0x745321)
     static let highlightText = pair(0x49340D, 0xFFF3CE)
     static let destructive = pair(0xAA3129, 0xFFB4A9)
+    static let listening = pair(0x8A4817, 0xFFCD97)
+    static let listeningSurface = pair(0xFFF1DF, 0x3A291F)
     static let corner: CGFloat = 22
     static let tap: CGFloat = 44
 

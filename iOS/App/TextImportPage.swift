@@ -174,9 +174,10 @@ struct TextImportPage: View {
 
     private var editing: some View {
         let input = flow.input
+        let missingPhoto = flow.draft.kind == "image" && flow.photo.thumbnail == nil
+        let blocked = flow.busy || flow.composing || input.issue != nil || missingPhoto
         return ScrollView {
             VStack(alignment:.leading,spacing:10) {
-                if flow.draft.kind == "image" { PhotoComparison(flow:flow) }
                 TextField("标题（选填）",text:Binding(get:{ flow.title },set:{ flow.title = $0; flow.change() }))
                     .focused($titleFocus).autocorrectionDisabled().submitLabel(.done)
                     .padding(14).background(Theme.surface,in:RoundedRectangle(cornerRadius:14))
@@ -185,13 +186,17 @@ struct TextImportPage: View {
                     Text(input.name.isEmpty ? "将使用正文首个非空行的前 24 字" : "自动标题 · \(input.name)")
                         .font(.footnote).foregroundStyle(Theme.secondary)
                 }
+                if flow.draft.kind == "image" { PhotoComparison(flow:flow) }
                 HStack {
-                    Text("正文").font(.headline)
+                    Text(flow.draft.kind == "image" ? "校对正文" : "正文").font(.headline)
                     Spacer()
                     Button("粘贴正文") { flow.paste() }.frame(minHeight:44).disabled(flow.composing)
                 }
                 BodyEditor(flow:flow).frame(height:flow.draft.kind == "image" ? 176:260).clipShape(RoundedRectangle(cornerRadius:16))
                 Text("\(input.count) / 50,000 字 · \(flow.words) 词").font(.footnote).foregroundStyle(Theme.secondary)
+                if flow.draft.kind == "text" && flow.draft.revision > 0 {
+                    Text("清空标题和正文会同时移除这份草稿。").font(.footnote).foregroundStyle(Theme.secondary)
+                }
             }.padding(.horizontal,20).padding(.vertical,12).disabled(flow.busy)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -217,8 +222,8 @@ struct TextImportPage: View {
                             .foregroundStyle(Theme.onBlue)
                             .background(Theme.blue,in:RoundedRectangle(cornerRadius:15))
                     }.accessibilityIdentifier("import.study")
-                }.disabled(flow.busy || flow.composing || input.issue != nil)
-                    .opacity(flow.busy || flow.composing || input.issue != nil ? 0.5 : 1)
+                }.disabled(blocked)
+                    .opacity(blocked ? 0.5 : 1)
             }.padding(.horizontal,20).padding(.vertical,8).background(Theme.paper)
         }
     }

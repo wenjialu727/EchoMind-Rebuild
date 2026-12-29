@@ -52,9 +52,15 @@ private struct RootTabs: View {
                 NavigationStack {
                     switch section {
                     case .today:
-                        TodayPage { selected = .library }
+                        TodayPage(openLibrary: {
+                            data.libraryRoute.all()
+                            selected = .library
+                        }, openReview: { selected = .review })
                     case .library, .words, .review:
-                        CollectionPage(section: section) { selected = .library }
+                        CollectionPage(section: section) {
+                            data.libraryRoute.all()
+                            selected = .library
+                        }
                     }
                 }
                 .tabItem {

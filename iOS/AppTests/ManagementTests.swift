@@ -11,6 +11,37 @@ final class ManagementTests: XCTestCase {
     }
     private let bank = TextRange(start:14,length:4)
 
+    func testOccurrenceMoveChoices() throws {
+        let store = try fixture()
+        let saved = try store.collect(store.openBook(nil),word:bank,choice:.personal("河岸"),op:"one")
+        let second = try store.collect(saved.book,word:bank,choice:.personal("水边"),op:"two",separate:true)
+        let word = try XCTUnwrap(OfflineDictionary().lookup("bank").first { $0.meaning == "银行" })
+        let choice = WordChoice.lex(word)
+        let whereElse = TextRange(start:(saved.book.doc.body as NSString).range(of:"bank",options:.backwards).location,length:4)
+        let target = try store.collect(saved.book,word:whereElse,choice:choice,op:"target")
+        let rows = try store.moveCandidates(target.book,word:bank,choice:choice)
+        XCTAssertEqual(Set(rows.map { $0.plan.from.id }),Set([saved.cardID,second.cardID]))
+        let picked = try XCTUnwrap(rows.first { $0.plan.from.id == saved.cardID })
+        XCTAssertEqual(picked.plan.target?.id,target.cardID)
+        XCTAssertEqual(picked.plan.source.word,bank)
+        try store.setPaused(store.card(saved.cardID),true)
+        XCTAssertThrowsError(try store.move(picked.plan))
+        let next = try store.moveCandidates(target.book,word:bank,choice:choice)
+        let confirmed = try XCTUnwrap(next.first { $0.plan.from.id == second.cardID })
+        XCTAssertEqual(try store.applyMove(confirmed.plan),target.cardID)
+        XCTAssertEqual(try store.applyMove(confirmed.plan),target.cardID)
+        XCTAssertEqual(try store.card(target.cardID).sources.count,2)
+        XCTAssertEqual(try store.card(saved.cardID).sources.count,1)
+        XCTAssertEqual(try store.card(second.cardID).sources.count,0)
+        let info = try store.inspectMaterial(target.book.doc.id)
+        let stale = try XCTUnwrap(store.moveCandidates(target.book,word:bank,choice:.personal("新义")).first)
+        XCTAssertEqual(try store.sourceVersions(target.cardID)[stale.plan.source.id],1)
+        _ = try store.revise(info,body:"A different bank.",op:"rev")
+        XCTAssertEqual(try store.sourceVersions(target.cardID)[stale.plan.source.id],2)
+        XCTAssertThrowsError(try store.applyMove(stale.plan))
+        XCTAssertThrowsError(try store.moveCandidates(target.book,word:bank,choice:choice))
+    }
+
     func testMoveSharedOrigin() throws {
         let store = try fixture()
         let original = try store.collect(store.openBook(nil),word:bank,choice:.personal("岸"),op:"a")

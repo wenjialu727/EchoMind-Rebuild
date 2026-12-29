@@ -35,6 +35,8 @@ final class ReaderModel {
     var saving = false
     var askingDiscard = false
     var askingSeparate = false
+    var moveOptions:[MoveCandidate] = []
+    var movedCard = false
     var askingFinish = false
     var problem: String?
     var saved: SavedWord?
@@ -149,6 +151,9 @@ final class ReaderModel {
     }
 
     func switchTo(_ word:TextRange?) {
+        askingSeparate = false
+        moveOptions = []
+        movedCard = false
         opening += 1
         cancelAdvice()
         adviceGate = AdviceGate()
@@ -199,6 +204,7 @@ final class ReaderModel {
     func confirm(separate:Bool = false) {
         guard !saving,let current,let choice,context != nil else { return }
         cancelAdvice()
+        problem = nil
         saving = true
         let op = operation
         Task {
@@ -219,9 +225,35 @@ final class ReaderModel {
                 if value.book.listening { record() }
                 await data?.refresh()
             } catch LearningFailure.otherSense {
-                askingSeparate = true
+                do {
+                    let candidates = try await db.access { try $0.moveCandidates(base,word:current,choice:choice) }
+                    guard !candidates.isEmpty else { throw LearningFailure.changed }
+                    moveOptions = candidates
+                    askingSeparate = true
+                } catch { problem = "此处收藏已变化，请重新打开材料核对。手填内容仍保留。" }
             } catch {
                 problem = "收藏未确认。已保留选择，请重试。"
+            }
+        }
+    }
+
+    func confirmMove(_ plan:MovePlan) {
+        guard !saving, askingSeparate, let book, let context,
+              plan.source.context.position == context.position,
+              moveOptions.contains(where:{ $0.plan.id == plan.id }) else { return }
+        problem = nil
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                let target = try await db.access { try $0.applyMove(plan) }
+                // The same location remains highlighted. Never reset the scroll or audio position.
+                switchTo(nil)
+                saved = SavedWord(cardID:target,book:book,added:true)
+                movedCard = true
+                await data?.refresh()
+            } catch {
+                problem = "未能确认改选。请重试，或返回查词卡重新核对。"
             }
         }
     }

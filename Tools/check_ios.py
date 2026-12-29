@@ -103,8 +103,12 @@ class BuildContract(unittest.TestCase):
     def test_sprint_connections(self):
         app = ROOT / "iOS/App"
         today = (app / "TodayPage.swift").read_text("utf8")
-        for token in ('AdviceSettingsSection()', '本机数据说明', 'flow.startImage()', 'ReviewPanel(', 'ListeningButton()'):
+        settings = (app / "SettingsPage.swift").read_text("utf8")
+        for token in ('AdviceSettingsSection()', '本机数据说明','隐私与数据','settings.about'):
+            self.assertIn(token,settings)
+        for token in ('flow.startImage()', 'ReviewPanel(', 'SampleCard(audio:true)', 'sample.listen'):
             self.assertIn(token,today)
+        self.assertIn("ListeningButton()", (app / "MaterialLibrary.swift").read_text("utf8"))
         collection = (app / "StudyData.swift").read_text("utf8")
         for token in ('MaterialLibrary(', 'ReviewPanel(', 'store.reclaimPhotos()'):
             self.assertIn(token,collection)
@@ -128,6 +132,16 @@ class BuildContract(unittest.TestCase):
         self.assertIn("-onlyUsePackageVersionsFromResolvedFile",wrapper)
         self.assertIn("open iOS/EchoMind.xcodeproj",wrapper)
         self.assertNotIn("simctl delete",wrapper)
+
+    def test_stage8(self):
+        db = (IOS/"App/StudyData.swift").read_text("utf8")
+        self.assertRegex(db,r"(?s)#if DEBUG.*-EchoCourseFlow.*#endif")
+        audio = (IOS/"App/AudioStrip.swift").read_text("utf8")
+        for token in ("ListeningResource.available","static let url = resolve(","sample.listen","audio.position","audio.toggle","Theme.listening"):
+            self.assertIn(token, audio)
+        ui = (IOS/"UITests/LaunchTests.swift").read_text("utf8")
+        for token in ("testD114LearningJourney", "review.retry","review.original","review.option.1","review.option.0","review.score"):
+            self.assertIn(token,ui)
 
     def test_batch_build(self):
         doc = yaml.safe_load((ROOT / ".github/workflows/ios.yml").read_text())

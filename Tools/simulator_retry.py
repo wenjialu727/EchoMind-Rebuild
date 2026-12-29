@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def startup_failure(log):
-    return ("Executed 91 tests, with 0 failures" in log
+    return ("Executed 102 tests, with 0 failures" in log
             and "EchoUITests-Runner" in log
             and "Failed to initialize for UI testing" in log
             and "Timed out waiting for AX loaded notification" in log

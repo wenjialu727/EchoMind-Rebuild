@@ -26,7 +26,9 @@ final class TextFlow {
     @ObservationIgnored weak var editor: UITextView?
     @ObservationIgnored private var pending: Task<Void,Never>?
     @ObservationIgnored private var write: Task<Bool,Never>?
-    private let database = StudyDatabase.shared
+    let database:StudyDatabase
+
+    init(database:StudyDatabase = .shared) { self.database = database }
 
     var input: TextInput { TextInput(title:title,body:body) }
 
@@ -115,7 +117,7 @@ final class TextFlow {
         guard screen == .editing, !busy else { return }
         pending?.cancel()
         problem = nil
-        status = "尚未保存"
+        status = draft.revision > 0 && draft.kind == "text" && title.isEmpty && body.isEmpty ? "清空标题和正文会删除文本草稿" : "尚未保存"
         pending = Task {
             try? await Task.sleep(for:.milliseconds(360))
             guard !Task.isCancelled, !busy, !composing else { return }
@@ -144,13 +146,14 @@ final class TextFlow {
                     draft = try await database.access { try $0.persist(base,title:t,body:b) }
                 }
                 if title.utf8.elementsEqual(t.utf8), TextInput.lines(body).utf8.elementsEqual(b.utf8) {
-                    status = draft.revision == 0 ? "尚未输入" : "草稿已保存"
+                    status = draft.revision == 0 ? "已清空文本草稿" : "草稿已保存"
                     problem = nil
                 }
                 return true
             } catch {
                 status = "草稿尚未保存"
-                problem = "无法保存草稿。请检查存储并重试，当前输入仍保留。"
+                problem = t.isEmpty && b.isEmpty && base.revision > 0 && base.kind == "text" ?
+                    "清空失败，之前的草稿仍保留。请检查存储后重试。" : "无法保存草稿。请检查存储并重试，当前输入仍保留。"
                 return false
             }
         }
@@ -207,6 +210,7 @@ final class TextFlow {
                 case .saved(let value):
                     matches = []
                     photo = PhotoEditor()
+                    data.libraryRoute.showImported(kind:"reading")
                     await data.refresh()
                     if study { document = value; screen = .reading }
                     else { notice = value; presented = false }

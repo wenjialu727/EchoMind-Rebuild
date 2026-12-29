@@ -11,6 +11,9 @@ from aiohttp import web
 
 from .proxy import Ledger, Policy, Rejection, encoded, parse, process
 
+# Fixed by the application. No environment, request or policy override.
+UPSTREAM = "https://api.deepseek.com/chat/completions"
+
 
 def live_config(env):
     try:
@@ -40,7 +43,7 @@ async def provider(payload, key):
     timeout = aiohttp.ClientTimeout(total=8,connect=3,ceil_threshold=15)
     async with aiohttp.ClientSession(trust_env=False,timeout=timeout,cookie_jar=aiohttp.DummyCookieJar(),
                                      auto_decompress=False) as session:
-        async with session.post("https://api.deepseek.com/chat/completions",data=encoded(payload),
+        async with session.post(UPSTREAM,data=encoded(payload),
                                 headers={"Authorization":"Bearer " + key, "Accept-Encoding":"identity",
                                          "Content-Type":"application/json"},allow_redirects=False) as reply:
             if (reply.status != 200 or reply.content_type != "application/json"

@@ -41,6 +41,8 @@ struct Quiz: Sendable {
 
 struct ReviewMistake: Sendable, Identifiable {
     let id, word, meaning: String
+    let response:String
+    let source:WordOrigin?
     let corrected: Bool?
     let enabled: Bool
 }
@@ -342,14 +344,30 @@ private struct ReviewTransaction {
         let errors:[ReviewMistake]
         if visible == nil {
             let rows = try Row.fetchAll(db,sql:"""
-                SELECT q.id,q.word,q.meaning,c.correct,
+                SELECT q.id,q.word,q.meaning,c.correct,q.mode,q.options,q.occurrence_id,a.answer,
                     (q.invalidated=0 AND l.paused=0 AND c.question_id IS NULL AND l.last_day=a.day) enabled
                 FROM first_attempt a JOIN review_question q ON a.question_id=q.id
                 JOIN learning_card l ON q.card_id=l.id LEFT JOIN correction c ON c.question_id=q.id
                 WHERE a.day=? AND a.correct=0 ORDER BY a.answered_at,a.rowid
                 """,arguments:[now.day])
-            errors = rows.map { ReviewMistake(id:$0["id"],word:$0["word"],meaning:$0["meaning"],
-                                               corrected:$0["correct"],enabled:!active && $0["enabled"] as Bool) }
+            errors = try rows.map { row in
+                // The current card may be paused or the origin moved. Read the immutable question.
+                let key:String = row["answer"]
+                let response:String
+                if row["mode"] as String == "choice" {
+                    guard let raw:String = row["options"],
+                          let options = try? JSONDecoder().decode([QuizOption].self,from:Data(raw.utf8)),
+                          options == Self.choices, let text = options.first(where:{ $0.id == key })?.text
+                    else { throw ReviewFailure.invalid }
+                    response = text
+                } else {
+                    guard key == "unknown" else { throw ReviewFailure.invalid }
+                    response = "不认识"
+                }
+                return ReviewMistake(id:row["id"],word:row["word"],meaning:row["meaning"],
+                    response:response,source:try source(row["occurrence_id"]),
+                    corrected:row["correct"],enabled:!active && row["enabled"] as Bool)
+            }
         } else { errors = [] }
         let warning = try Bool.fetchOne(db,sql:"SELECT EXISTS(SELECT 1 FROM learning_card WHERE last_day>?)",arguments:[now.day])
         let upcoming = try String.fetchOne(db,sql:"SELECT min(due_day) FROM learning_card WHERE paused=0 AND due_day>?",arguments:[now.day])
