@@ -18,8 +18,8 @@ def nodes(value):
 
 def check_results(summary, tree):
     if (summary.get("result") != "Passed" or summary.get("failedTests") != 0
-            or summary.get("skippedTests") != 0 or summary.get("passedTests", 0) < 104):
-        raise ValueError("Expected at least 104 tests including S50-S57")
+            or summary.get("skippedTests") != 0 or summary.get("passedTests", 0) < 105):
+        raise ValueError("Expected at least 105 tests including S50-S57")
     cases = [x for x in nodes(tree) if x.get("nodeType") == "Test Case"]
     if len(cases) != summary["passedTests"] or any(c.get("result") != "Passed" for c in cases):
         raise ValueError("Test tree does not match the summary")
@@ -27,7 +27,7 @@ def check_results(summary, tree):
     ids = sorted(m[1] for name in names if (m := re.search(r"testW(\d\d)", name)))
     if ids != [f"{i:02d}" for i in range(1, 17)]:
         raise ValueError("Missing or repeated W case")
-    for name in ("testD114LearningJourney","testAudioResourceSelection","testLibraryFilterAndImportRoute","testRecentResumeByIdentity","testReliableProgressOnly","testDraftClearRollbackAndDiscard","testImageEditorToVisionToReopen","testPhotoReplacementAfterMissingFile","testCancelledScanCannotOverwriteReopenedDraft","testLibraryProjectionUsesCurrentVersion","testOccurrenceMoveChoices","testReviewSourceAfterDeletion",
+    for name in ("testSystemPhotoImport","testD114LearningJourney","testAudioResourceSelection","testLibraryFilterAndImportRoute","testRecentResumeByIdentity","testReliableProgressOnly","testDraftClearRollbackAndDiscard","testImageEditorToVisionToReopen","testPhotoReplacementAfterMissingFile","testCancelledScanCannotOverwriteReopenedDraft","testLibraryProjectionUsesCurrentVersion","testOccurrenceMoveChoices","testReviewSourceAfterDeletion",
                  "testMoveSharedOrigin","testPauseAndErase","testListeningCopy","testDueThenFive","testRecallRestoration","testCivilBoundary","testSettlementRollback","testD114Correction","testLastSlot","testMaterialAnchorUniqueness","testScanTransformRoundTrip","testScanIdentityRejectsStaleResults","testPhotoCommitAndCleanup","testPhotoRollbackAndLostSource","testRevisionPreservesContext","testMaterialCompletionUndo","testConsentPersistence","testRevokeFailureStopsSending","testAdviceCardIsolation",
                  "testRepeatedContext","testSentenceProtection","testReadingOffsets","testLookupGuard","testPositionAndUndo","testSampleAtomic","testSensesAndOrigins","testFrozenHistory","testDictionaryFailureFallback",
                  "testImportBounds","testGeneratedTitle","testTextMatch","testPasteSelection","testImportReplay","testDraftConflict","testDuplicateConfirmation","testImportFailureRecovery",
@@ -38,7 +38,7 @@ def check_results(summary, tree):
             raise ValueError(f"Expected one {name}")
 
 
-SCREENS = ("01-today", "02-settings", "03-library", "04-words", "05-review", "06-reading", "07-printed", "08-text", "09-imported", "10-lookup", "11-card", "12-origin", "13-listening", "14-prompt", "15-feedback", "16-results", "17-advice", "18-ocr","19-shore","20-money","21-senses","22-choice","23-wrong","24-correction","25-dual","26-return","27-device","28-licenses")
+SCREENS = ("01-today", "02-settings", "03-library", "04-words", "05-review", "06-reading", "07-printed", "08-text", "09-imported", "10-lookup", "11-card", "12-origin", "13-listening", "14-prompt", "15-feedback", "16-results", "17-advice", "18-ocr","19-shore","20-money","21-senses","22-choice","23-wrong","24-correction","25-dual","26-return","27-device","28-licenses","29-system","30-calibration","31-reopened")
 
 
 def collect_screens(attachments, destination):

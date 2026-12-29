@@ -11,9 +11,10 @@ struct ReadingBook: Sendable {
     var listening: Bool { audioKey != nil }
     var preview: Bool { doc.id == "D114" || doc.id == "A01" }
     static var audioSample: ReadingBook? {
-        guard let sample else { return nil }
-        let doc = TextDocument(id:"A01",title:"听力体验 · 河边的一天",body:sample.doc.body,source:"sample",version:1)
-        return ReadingBook(doc:doc,revision:0,anchor:0,state:"preview",marks:[:],audioKey:"A01-v1")
+        let pair = ListeningResource.active
+        guard let text = pair?.transcript ?? sample?.doc.body else { return nil }
+        let doc = TextDocument(id:"A01",title:"听力体验 · " + ListeningResource.title,body:text,source:"sample",version:1)
+        return ReadingBook(doc:doc,revision:0,anchor:0,state:"preview",marks:[:],audioKey:pair?.key ?? "A01-v1")
     }
     static var sample: ReadingBook? {
         guard let sample = ReadingSample.load() else { return nil }
@@ -127,7 +128,7 @@ extension UserStore {
     func openBook(_ requested:String?) throws -> ReadingBook {
         try queue.write { db in
             let audio = requested == "A01"
-            let sample = try (audio ? nil : requested) ?? String.fetchOne(db,sql:"SELECT id FROM material WHERE sample_key=?",arguments:[audio ? "A01":"D114"])
+            let sample = try (audio ? nil : requested) ?? String.fetchOne(db,sql:"SELECT id FROM material WHERE sample_key=?",arguments:[audio ? ListeningResource.sampleKey:"D114"])
             guard let id = sample else {
                 guard let preview = (audio ? ReadingBook.audioSample : ReadingBook.sample) else { throw LearningFailure.unavailable }
                 return preview
@@ -167,16 +168,18 @@ extension UserStore {
 
     private static func resolve(_ input:ReadingBook, db:Database, now:Int64) throws -> String {
         if !input.preview { return input.doc.id }
-        guard (input.listening ? ReadingBook.audioSample : ReadingBook.sample)?.doc == input.doc else { throw LearningFailure.changed }
-        if let id = try String.fetchOne(db,sql:"SELECT id FROM material WHERE sample_key=?",arguments:[input.doc.id]) { return id }
+        let expected = input.listening ? ReadingBook.audioSample : ReadingBook.sample
+        guard expected?.doc == input.doc, expected?.audioKey == input.audioKey else { throw LearningFailure.changed }
+        let sampleKey = input.listening ? ListeningResource.sampleKey : input.doc.id
+        if let id = try String.fetchOne(db,sql:"SELECT id FROM material WHERE sample_key=?",arguments:[sampleKey]) { return id }
         let id = UUID().uuidString
         let digest = SHA256.hash(data:Data(TextInput(title:"",body:input.doc.body).canonical.utf8))
             .map { String(format:"%02x",$0) }.joined()
         if input.listening {
             try db.execute(sql:"""
                 INSERT INTO material(id,kind,source,sample_key,title,current_no,state,audio_key,play_ms,last_opened_at,created_at,updated_at)
-                VALUES(?,'listening','sample','A01',?,1,'active','A01-v1',0,?,?,?)
-                """,arguments:[id,input.doc.title,now,now,now])
+                VALUES(?,'listening','sample',?,?,1,'active',?,0,?,?,?)
+                """,arguments:[id,sampleKey,input.doc.title,input.audioKey,now,now,now])
         } else {
         try db.execute(sql:"""
             INSERT INTO material(id,kind,source,sample_key,title,current_no,state,anchor_u16,last_opened_at,created_at,updated_at)

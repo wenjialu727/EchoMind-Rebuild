@@ -133,6 +133,14 @@ class BuildContract(unittest.TestCase):
         self.assertIn("open iOS/EchoMind.xcodeproj",wrapper)
         self.assertNotIn("simctl delete",wrapper)
 
+    def test_real_photo_import(self):
+        shell = (ROOT/"Tools/ios.sh").read_text("utf8")
+        self.assertIn('simctl addmedia "$udid"', shell)
+        self.assertIn("MakePhoto.swift", shell)
+        ui = (ROOT/"iOS/UITests/LaunchTests.swift").read_text("utf8")
+        for token in ("testSystemPhotoImport", "today.image", "photo.read", "29-system", "30-calibration","31-reopened"):
+            self.assertIn(token,ui)
+
     def test_stage8(self):
         db = (IOS/"App/StudyData.swift").read_text("utf8")
         self.assertRegex(db,r"(?s)#if DEBUG.*-EchoCourseFlow.*#endif")

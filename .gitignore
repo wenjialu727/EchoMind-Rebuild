@@ -55,3 +55,5 @@ __pycache__/
 /Resources/A01-*.m4a
 /iOS/App/A01-*.m4a
 /iOS/App/A01-*.wav
+/iOS/App/A01-*.json
+/Resources/A01-*.json

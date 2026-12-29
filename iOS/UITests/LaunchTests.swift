@@ -229,4 +229,81 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout:15))
         capture("26-return")
     }
+
+    @MainActor
+    func testSystemPhotoImport() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-EchoUITestStableFrames","-EchoPhotoTest"]
+        app.launch()
+        func press(_ key:String) {
+            let item = app.buttons[key].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout:20),key)
+            XCTAssertTrue(item.wait(for:\.isEnabled,toEqual:true,timeout:12),key)
+            item.tap()
+        }
+        func keep(_ shot:XCUIScreenshot,_ name:String) {
+            let a = XCTAttachment(screenshot:shot)
+            a.name = name
+            a.lifetime = .keepAlways
+            add(a)
+        }
+        press("today.image")
+        let screen = XCUIScreen.main
+        let end = Date().addingTimeInterval(35)
+        var selected = false
+        while Date() < end {
+            let shot = screen.screenshot()
+            if let image = shot.image.cgImage, let point = Self.fixtureCenter(image) {
+                keep(shot,"29-system")
+                app.coordinate(withNormalizedOffset:point).tap()
+                selected = true
+                break
+            }
+            RunLoop.current.run(until:Date().addingTimeInterval(0.45))
+        }
+        XCTAssertTrue(selected,"Missing synthetic album image. Seed a disposable simulator using Tools/ios.sh.")
+        press("photo.read")
+        let body = app.textViews["import.body"]
+        XCTAssertTrue(body.waitForExistence(timeout:45))
+        let line = "We sat on the bank."
+        XCTAssertEqual((body.value as? String)?.trimmingCharacters(in:.whitespacesAndNewlines),line)
+        keep(app.screenshot(),"30-calibration")
+        press("import.study")
+        let reader = app.textViews["reader.text"]
+        XCTAssertTrue(reader.waitForExistence(timeout:20))
+        app.terminate()
+        app.launch()
+        let material = app.buttons["reading.open"].firstMatch
+        XCTAssertTrue(material.waitForExistence(timeout:20))
+        XCTAssertEqual(material.label,line)
+        material.tap()
+        XCTAssertTrue(reader.waitForExistence(timeout:20))
+        keep(app.screenshot(),"31-reopened")
+    }
+
+    private static func fixtureCenter(_ image:CGImage) -> CGVector? {
+        let w = 180, h = w * image.height / image.width
+        guard h > w, let ctx = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,
+            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+              let pixels = ctx.data?.assumingMemoryBound(to:UInt8.self) else { return nil }
+        ctx.draw(image,in:CGRect(x:0,y:0,width:w,height:h))
+        func marker(_ x:Int,_ y:Int) -> Bool {
+            let i = (y*w+x)*4
+            return pixels[i] > 195 && pixels[i+1] < 70 && pixels[i+2] > 195
+        }
+        for y in 0..<(h-18) {
+            var x = 0
+            while x < w {
+                if !marker(x,y) { x += 1; continue }
+                let left = x
+                while x < w && marker(x,y) { x += 1 }
+                let span = x-left, mid = left+span/2, bottom = y+span*3/4
+                if span >= 20 && bottom < h && marker(mid,bottom) && !marker(mid,y+span/3) {
+                    return CGVector(dx:CGFloat(mid)/CGFloat(w),dy:CGFloat(y+span/2)/CGFloat(h))
+                }
+            }
+        }
+        return nil
+    }
 }

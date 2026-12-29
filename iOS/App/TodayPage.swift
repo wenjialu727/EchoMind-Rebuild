@@ -211,7 +211,7 @@ private struct SampleCard: View {
                     Label(title,systemImage:audio ? "headphones" : "book")
                         .font(.footnote.weight(.semibold)).foregroundStyle(tint)
                         .padding(.horizontal,9).padding(.vertical,5).background(Theme.surface.opacity(0.84),in:Capsule())
-                    Text("河边的一天").font(.headline).foregroundStyle(Theme.ink)
+                    Text(audio ? ListeningResource.title : "河边的一天").font(.headline).foregroundStyle(Theme.ink)
                     Text(detail).font(.footnote).foregroundStyle(Theme.secondary)
                 }.padding(.horizontal,14).padding(.top,14)
                 Spacer(minLength:0)
@@ -221,7 +221,7 @@ private struct SampleCard: View {
                 .background(audio ? Theme.listeningSurface : Theme.selection)
                 .clipShape(RoundedRectangle(cornerRadius:Theme.corner))
         }.buttonStyle(.plain)
-            .accessibilityLabel("\(title)，河边的一天，\(detail)")
+            .accessibilityLabel("\(title)，\(audio ? ListeningResource.title : "河边的一天")，\(detail)")
             .accessibilityIdentifier(audio ? "sample.listen":"sample.read")
     }
 }

@@ -106,6 +106,10 @@ xcodebuild build-for-testing "${args[@]}" -configuration Debug | tee "$out/compi
 phase=test
 for attempt in 1 2; do
 xcrun simctl bootstatus "$udid" -b
+if [[ "$attempt" == 1 ]]; then
+  xcrun swift Tools/MakePhoto.swift "$out/river.png"
+  xcrun simctl addmedia "$udid" "$out/river.png"
+fi
 xcrun simctl ui "$udid" appearance "$appearance"
 xcrun simctl status_bar "$udid" override --time '9:41' --batteryState charged --batteryLevel 100 || true
 xcrun simctl io "$udid" recordVideo --codec=h264 "$ev/navigation.mov" > "$out/video.log" 2>&1 &

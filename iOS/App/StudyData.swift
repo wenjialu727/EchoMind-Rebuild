@@ -20,7 +20,9 @@ actor StudyDatabase {
             let support = try supportOverride ?? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                      appropriateFor: nil, create: true)
             #if DEBUG
-            let folder = ProcessInfo.processInfo.arguments.contains("-EchoCourseFlow") ? "EchoMind-CourseTest" : "EchoMind"
+            let args = ProcessInfo.processInfo.arguments
+            let folder = args.contains("-EchoCourseFlow") ? "EchoMind-CourseTest"
+                : args.contains("-EchoPhotoTest") ? "EchoMind-PhotoTest" : "EchoMind"
             #else
             let folder = "EchoMind"
             #endif
@@ -149,7 +151,7 @@ extension MaterialPreview {
         if state == "new" { return ("未开始",nil) }
         if state == "done" { return ("已完成",nil) }
         if listening {
-            guard audio_key == "A01-v1", let duration = ListeningResource.durationMS else { return ("仅原稿",nil) }
+            guard let pair = ListeningResource.active, audio_key == pair.key, let duration = ListeningResource.durationMS else { return ("仅原稿",nil) }
             guard let value = HomePosition.playback(play_ms ?? 0,duration:duration) else { return ("位置不可用",nil) }
             return (value.title,value.fraction)
         }

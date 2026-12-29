@@ -11,6 +11,12 @@ final class ManagementTests: XCTestCase {
     }
     private let bank = TextRange(start:14,length:4)
 
+    private func audioBank(_ sample:ReadingBook) throws -> TextRange {
+        let hit = (sample.doc.body as NSString).range(of:"bank")
+        guard hit.location != NSNotFound else { throw LearningFailure.invalid }
+        return TextRange(start:hit.location,length:hit.length)
+    }
+
     func testOccurrenceMoveChoices() throws {
         let store = try fixture()
         let saved = try store.collect(store.openBook(nil),word:bank,choice:.personal("河岸"),op:"one")
@@ -55,7 +61,8 @@ final class ManagementTests: XCTestCase {
         XCTAssertTrue(try store.card(original.cardID).sources.isEmpty)
         XCTAssertEqual(try store.card(other.cardID).sources.count,1)
         try store.queue.write { try $0.execute(sql:"UPDATE learning_card SET last_saved_at=1 WHERE id=?",arguments:[other.cardID]) }
-        let audio = try store.collect(store.openBook("A01"),word:bank,choice:.personal("岸"),op:"c")
+        let listening = try store.openBook("A01")
+        let audio = try store.collect(listening,word:audioBank(listening),choice:.personal("岸"),op:"c")
         let audioInfo = try store.card(audio.cardID)
         let second = try store.planMove(audioInfo,source:XCTUnwrap(audioInfo.sources.first),choice:.lex(money))
         try store.move(second)
@@ -86,7 +93,7 @@ final class ManagementTests: XCTestCase {
         let store = try fixture()
         let sample = try store.openBook("A01")
         XCTAssertTrue(sample.preview && sample.listening)
-        let saved = try store.collect(sample,word:bank,choice:.personal("岸"),op:"listen")
+        let saved = try store.collect(sample,word:audioBank(sample),choice:.personal("岸"),op:"listen")
         XCTAssertEqual(try store.card(saved.cardID).sources.first?.source_kind,"listening")
         _ = try store.checkpoint(saved.book,anchor:1350)
         XCTAssertEqual(try store.openBook("A01").anchor,1350)
@@ -99,7 +106,7 @@ final class ManagementTests: XCTestCase {
         XCTAssertEqual(detached.surface,"bank")
         let fresh = try store.openBook("A01")
         XCTAssertTrue(fresh.preview)
-        let next = try store.collect(fresh,word:bank,choice:.personal("河岸"),op:"again")
+        let next = try store.collect(fresh,word:audioBank(fresh),choice:.personal("河岸"),op:"again")
         XCTAssertNotEqual(firstID,next.book.doc.id)
         XCTAssertEqual(next.book.anchor,0)
         XCTAssertThrowsError(try store.history(detached))

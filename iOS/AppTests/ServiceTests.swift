@@ -86,6 +86,32 @@ final class ServiceTests: XCTestCase {
         XCTAssertNil(ListeningResource.resolve("A01-v1",[path.appendingPathComponent("other.wav")]))
         XCTAssertEqual(ListeningResource.resolve("A01-v1",[a]),a)
         XCTAssertEqual(ListeningResource.resolve("A01-v1",[b]),b)
+        let media = Data("sample".utf8)
+        let script = "A book."
+        let manifest = try JSONSerialization.data(withJSONObject:[
+            "title":"Sample","transcript":script,"sha256":ListeningManifest.digest(media),
+            "textSHA256":ListeningManifest.digest(Data(script.utf8))
+        ])
+        let pair = try XCTUnwrap(ListeningManifest.verified(manifest,media:media))
+        XCTAssertEqual(pair.transcript,script)
+        XCTAssertNil(ListeningManifest.verified(manifest,media:Data("changed".utf8)))
+        XCTAssertNil(ListeningManifest.verified(Data("{}".utf8),media:media))
+        let changed = try JSONSerialization.data(withJSONObject:[
+            "title":"Sample","transcript":"Another book.","sha256":ListeningManifest.digest(media),
+            "textSHA256":ListeningManifest.digest(Data(script.utf8))
+        ])
+        XCTAssertNil(ListeningManifest.verified(changed,media:media))
+        XCTAssertTrue(pair.matches(key:pair.key,body:script))
+        XCTAssertFalse(pair.matches(key:"A01-v1",body:script))
+        XCTAssertFalse(pair.matches(key:pair.key,body:"Another book."))
+        let source = try XCTUnwrap(ReadingBook.audioSample)
+        if let active = ListeningResource.active {
+            XCTAssertTrue(active.matches(key:source.audioKey,body:source.doc.body))
+            XCTAssertFalse(active.matches(key:"A01-v1",body:source.doc.body))
+        } else {
+            XCTAssertNil(ListeningResource.url)
+            XCTAssertEqual(source.doc.body,ReadingBook.sample?.doc.body)
+        }
     }
 
     @MainActor

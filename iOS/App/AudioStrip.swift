@@ -1,5 +1,30 @@
 import SwiftUI
 import AVFoundation
+import CryptoKit
+
+/// An optional bundled pair. Old copies keep their own immutable text and never inherit different audio.
+struct ListeningManifest: Decodable, Sendable {
+    let title, transcript, sha256, textSHA256:String
+
+    var key:String { "A01-v1-" + sha256 + "-" + textSHA256 }
+
+    static func digest(_ data:Data) -> String {
+        SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined()
+    }
+
+    static func verified(_ json:Data,media:Data) -> Self? {
+        guard !media.isEmpty, let entry = try? JSONDecoder().decode(Self.self,from:json),
+              !entry.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              TextInput(title:entry.title,body:entry.transcript).issue == nil,
+              TextInput.lines(entry.transcript).utf8.elementsEqual(entry.transcript.utf8),
+              digest(media) == entry.sha256, digest(Data(entry.transcript.utf8)) == entry.textSHA256 else { return nil }
+        return entry
+    }
+
+    func matches(key:String?,body:String) -> Bool {
+        self.key == key && transcript.utf8.elementsEqual(body.utf8)
+    }
+}
 
 enum ListeningResource {
     static func resolve(_ key:String?, _ files:[URL]) -> URL? {
@@ -8,16 +33,26 @@ enum ListeningResource {
               ["m4a","wav"].contains(url.pathExtension) else { return nil }
         return url
     }
-    static let url = resolve("A01-v1", ["m4a","wav"].compactMap {
+    private static let files = ["m4a","wav"].compactMap {
         Bundle.main.url(forResource:"A01-v1", withExtension:$0)
-    })
+    }
+    private static let manifest:ListeningManifest? = {
+        guard let source = resolve("A01-v1",files),
+              let sidecar = Bundle.main.url(forResource:"A01-v1",withExtension:"json"),
+              let json = try? Data(contentsOf:sidecar), let data = try? Data(contentsOf:source) else { return nil }
+        return ListeningManifest.verified(json,media:data)
+    }()
+    static let url = resolve("A01-v1",manifest == nil ? [] : files)
     static let durationMS: Int? = {
         guard let url, let audio = try? AVAudioPlayer(contentsOf:url),
               audio.duration.isFinite, audio.duration >= 0.001, audio.duration < Double(Int.max / 1000)
         else { return nil }
         return Int((audio.duration*1000).rounded())
     }()
-    static var available: Bool { durationMS != nil }
+    static var active:ListeningManifest? { durationMS == nil ? nil : manifest }
+    static var available: Bool { active != nil }
+    static var title:String { active?.title ?? "河边的一天" }
+    static var sampleKey:String { active?.key ?? "A01" }
 }
 
 struct ListeningButton: View {
@@ -28,7 +63,7 @@ struct ListeningButton: View {
                 Image(systemName:"headphones").font(.title2).foregroundStyle(Theme.listening)
                 VStack(alignment:.leading) {
                     Text("听力体验").font(.headline)
-                    Text(ListeningResource.available ? "河边的一天 · 带原文" : "仅原稿 · 可查词收藏").font(.subheadline).foregroundStyle(Theme.secondary)
+                    Text(ListeningResource.available ? ListeningResource.title + " · 带原文" : "仅原稿 · 可查词收藏").font(.subheadline).foregroundStyle(Theme.secondary)
                 }
                 Spacer()
                 Image(systemName:"chevron.right").foregroundStyle(Theme.blue)
@@ -41,7 +76,7 @@ extension ReaderModel {
     func loadSound() {
         guard let book,book.listening else { return }
         do {
-            guard book.audioKey == "A01-v1", book.doc.body == ReadingBook.audioSample?.doc.body,
+            guard ListeningResource.active?.matches(key:book.audioKey,body:book.doc.body) == true,
                   let url = ListeningResource.url
             else { throw LocalPlayer.Failure.unavailable }
             try player.open(url)
