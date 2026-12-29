@@ -101,6 +101,7 @@ args=(-project iOS/EchoMind.xcodeproj -scheme EchoMind -destination "platform=iO
 phase=compile
 xcodebuild build-for-testing "${args[@]}" -configuration Debug | tee "$out/compile.log"
 phase=test
+for attempt in 1 2; do
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl ui "$udid" appearance "$appearance"
 xcrun simctl status_bar "$udid" override --time '9:41' --batteryState charged --batteryLevel 100 || true
@@ -110,6 +111,17 @@ test_rc=0
 xcodebuild test-without-building "${args[@]}" -configuration Debug -parallel-testing-enabled NO \
   -resultBundlePath "$result" | tee "$out/test.log" || test_rc=$?
 stop_video
+if [[ "$attempt" == 1 && "$test_rc" == 65 ]] && python3 Tools/simulator_retry.py "$out/test.log"; then
+  echo "AX bootstrap timed out before UI start; restarting disposable simulator once" | tee -a "$ev/revision.txt"
+  mv "$ev/navigation.mov" "$out/bootstrap.mov"
+  mv "$out/test.log" "$out/bootstrap.log"
+  result="$out/Retry.xcresult"
+  xcrun simctl shutdown "$udid"
+  xcrun simctl boot "$udid"
+  continue
+fi
+break
+done
 xcrun xcresulttool get test-results summary --path "$result" > "$ev/summary.json"
 xcrun xcresulttool get test-results tests --path "$result" > "$ev/tests.json"
 xcrun xcresulttool export attachments --path "$result" --output-path "$out/captures"

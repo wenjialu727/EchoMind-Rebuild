@@ -11,6 +11,15 @@ class SelectionTests(unittest.TestCase):
         {"identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation", "minRuntimeVersionString": "15.4"}
     ]}
 
+    def test_ax_startup_only(self):
+        from simulator_retry import startup_failure
+        log = "Executed 63 tests, with 0 failures\nEchoUITests-Runner Failed to initialize for UI testing: Timed out waiting for AX loaded notification"
+        self.assertTrue(startup_failure(log))
+        self.assertFalse(startup_failure(log + "\nTest Case '-[EchoUITests.LaunchTests testFourTabsAndReturn]' started."))
+        self.assertFalse(startup_failure(log + "\nTest Case 'bad' failed (1 second)."))
+        self.assertFalse(startup_failure(log.replace("0 failures","1 failure")))
+        self.assertFalse(startup_failure("network timeout"))
+
     def test_small(self):
         device, runtime = select(self.data, "compact")
         self.assertTrue(device.endswith("SE-3rd-generation"))
