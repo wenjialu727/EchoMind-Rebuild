@@ -1,7 +1,16 @@
 import SwiftUI
+import UIKit
 
 @main
 struct EchoMindApp: App {
+    #if DEBUG
+    init() {
+        if ProcessInfo.processInfo.arguments.contains("-EchoUITestStableFrames") {
+            UIView.setAnimationsEnabled(false)
+        }
+    }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             RootTabs().tint(Theme.blue)

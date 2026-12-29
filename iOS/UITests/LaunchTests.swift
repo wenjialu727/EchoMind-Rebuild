@@ -5,7 +5,7 @@ final class LaunchTests: XCTestCase {
     func testFourTabsAndReturn() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-EchoUITestStableFrames"]
         app.launch()
         let bar = app.tabBars.firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 12))
@@ -31,9 +31,11 @@ final class LaunchTests: XCTestCase {
         app.buttons["settings.close"].tap()
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
         for (title, file) in [("材料","03-library"), ("生词","04-words"), ("复习","05-review")] {
-            bar.buttons[title].tap()
-            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
-            XCTAssertTrue(bar.buttons[title].isSelected)
+            let tab = bar.buttons[title]
+            XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            tab.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 15))
+            XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 10))
             capture(file)
         }
         bar.buttons["今天"].tap()

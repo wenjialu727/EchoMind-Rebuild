@@ -14,6 +14,15 @@ def spec():
 
 
 class BuildContract(unittest.TestCase):
+    def test_ui_motion_is_test_only(self):
+        app = (IOS / "App/EchoMindApp.swift").read_text(encoding="utf8")
+        test = (IOS / "UITests/LaunchTests.swift").read_text(encoding="utf8")
+        self.assertIn("-EchoUITestStableFrames", test)
+        debug = app.split("#if DEBUG")[-1].split("#endif")[0]
+        self.assertIn("-EchoUITestStableFrames", debug)
+        self.assertIn("UIView.setAnimationsEnabled(false)", debug)
+        self.assertNotIn("setAnimationsEnabled", app.split("#endif")[-1])
+
     def test_core_reuse(self):
         for file in (ROOT / "CoreTests").glob("*.swift"):
             self.assertIn("@testable import EchoMind", file.read_text(encoding="utf-8"), file.name)
