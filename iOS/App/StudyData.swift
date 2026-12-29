@@ -38,6 +38,7 @@ actor StudyDatabase {
             guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
                 throw UserStore.Failure.missing
             }
+            if connection == nil { store.reclaimPhotos() }
             connection = store
             return try action(store)
         } catch {
@@ -55,6 +56,7 @@ struct ReaderDestination: Identifiable {
 @MainActor
 @Observable
 final class StudyData {
+    var reviewing: ReviewRoute?
     var reading: ReaderDestination?
     private(set) var page: PageSnapshot?
     private(set) var error: String?
@@ -130,7 +132,7 @@ struct MaterialRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel(item.title)
             .accessibilityIdentifier("reading.open")
-            .disabled(item.kind != "reading")
+
     }
     private var row: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -191,15 +193,14 @@ struct CollectionPage: View {
                                     if draft { Button { flow.start() } label: { Label("继续编辑草稿",systemImage:"doc.text") }.frame(minHeight:44) }
                                 } else { DataNotice(message: "草稿暂时无法读取") }
                                 if let items = page.library {
-                                    if items.isEmpty { ReadingCard() }
-                                    ForEach(items) { MaterialRow(item: $0) }
+                                    MaterialLibrary(items:items)
                                 } else { DataNotice(message: "材料暂时无法读取") }
                             case .words:
                                 if let words = page.words {
                                     WordList(words:words)
                                 } else { DataNotice(message: "生词暂时无法读取") }
                             case .review:
-                                if let daily = page.daily { DailyCard(value: daily) }
+                                if let daily = page.daily { ReviewPanel(value: daily) }
                                 else { DataNotice(message: "复习任务暂时无法读取") }
                             case .today: EmptyView()
                             }

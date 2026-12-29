@@ -26,6 +26,14 @@ class Learning(unittest.TestCase):
                 self.db.execute("""INSERT INTO learning_card(id,kind,display_word,search_key,meaning,created_at,last_saved_at)
                                  VALUES (?,'personal','bank','bank','shore',1,1)""",(card,))
 
+    def test_listening_checkpoint(self):
+        self.seed()
+        self.assertEqual(self.sql("playback",anchor=650).rowcount,0)
+        self.db.execute("UPDATE material SET kind='listening',source='sample',sample_key='A01',audio_key='A01-v1' WHERE id='m'")
+        self.assertEqual(self.sql("playback",anchor=650).rowcount,1)
+        self.assertEqual(self.sql("playback",anchor=700).rowcount,0)
+        self.assertEqual(self.db.execute("SELECT play_ms,anchor_u16 FROM material").fetchone(),(650,None))
+
     def test_anchor(self):
         self.seed()
         with self.db:

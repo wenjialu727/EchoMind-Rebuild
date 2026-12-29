@@ -51,3 +51,5 @@ __pycache__/
 /evidence-private/
 /Resources/Generated/
 /Proxy/runtime/
+/Resources/A01-*.wav
+/Resources/A01-*.m4a

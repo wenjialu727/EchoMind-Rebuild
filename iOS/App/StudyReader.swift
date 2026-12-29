@@ -36,7 +36,7 @@ private struct BookSurface: UIViewRepresentable {
     }
     func updateUIView(_ view:ReaderTextView,context:Context) {
         let coordinator = context.coordinator
-        view.anchor = model.anchor
+        view.anchor = book.listening ? 0 : model.anchor
         view.apply(index:index,saved:book.marks,selected:model.current,size:size)
         if coordinator.selected != model.current || coordinator.height != obstruction || coordinator.font != size {
             coordinator.selected = model.current
@@ -64,6 +64,7 @@ struct StudyReader: View {
                     let height = area.size.height * (model.expanded ? 0.85 : 0.54)
                     ZStack(alignment:.bottom) {
                         BookSurface(model:model,index:index,book:book,obstruction:model.current == nil ? 0 : height)
+                            .safeAreaInset(edge:.bottom) { if book.listening && model.current == nil { Color.clear.frame(height:92) } }
                             .allowsHitTesting(!model.expanded && !model.saving)
                         if let current = model.current {
                             if model.expanded {
@@ -92,12 +93,13 @@ struct StudyReader: View {
         .toolbar {
             ToolbarItem(placement:.cancellationAction) {
                 Button("关闭") {
-                    model.protect { model.switchTo(nil); close() }
+                    model.protect { model.stopSound(); model.switchTo(nil); close() }
                 }.accessibilityIdentifier(closeID).disabled(model.saving)
             }
             if let book = model.book, !book.preview, model.current == nil {
                 ToolbarItem(placement:.primaryAction) {
                     Menu {
+                        if let doc = model.book?.doc, doc.source == "image" { OriginalPhotoButton(id:doc.id) }
                         Button(book.state == "done" ? "恢复学习" : "标记完成") { model.askingFinish = true }
                     } label: { Image(systemName:"ellipsis.circle").frame(width:44,height:44) }
                     .disabled(model.saving).accessibilityLabel("阅读操作")
@@ -105,8 +107,8 @@ struct StudyReader: View {
             }
         }
         .task { await model.open(id,data:data) }
-        .onChange(of:phase) { _,next in if next == .background { model.record() } }
-        .onDisappear { model.record() }
+        .onChange(of:phase) { _,next in if next == .background { model.stopSound(); model.cancelAdvice(); model.record() } }
+        .onDisappear { model.stopSound(); model.cancelAdvice(); model.record() }
         .alert("放弃手填内容？",isPresented:$reader.askingDiscard) {
             Button("继续编辑",role:.cancel) { model.decision(discard:false) }
             Button("放弃",role:.destructive) { model.decision(discard:true) }
@@ -120,6 +122,7 @@ struct StudyReader: View {
             Button("确认") { model.complete() }
             Button("取消",role:.cancel) {}
         }
+        .onChange(of:model.detail) { _,next in if next == nil { model.refreshMarks() } }
         .sheet(isPresented:Binding(get:{model.detail != nil},set:{if !$0 { model.detail = nil }})) {
             if let id = model.detail {
                 NavigationStack {
@@ -149,7 +152,8 @@ struct StudyReader: View {
             } else if model.atEnd && model.book?.state == "active" {
                 Button("已到末尾 · 标记完成") { model.askingFinish = true }.frame(minHeight:44)
             }
-            if model.long {
+            if model.book?.listening == true { AudioStrip(model:model) }
+            else if model.long {
                 HStack {
                     ProgressView(value:Double(model.percent),total:100)
                     Text("\(model.percent)%").font(.footnote.monospacedDigit())
@@ -228,6 +232,7 @@ private struct LookupPanel: View {
                             Text("离线词典暂不可用，可以手填。")
                             Button("重试查词") { model.lookup() }
                         } else if model.entries.isEmpty { Text("离线词典未收录") }
+                        if !model.entries.isEmpty { AdviceAction(model:model) }
                         ForEach(model.expanded ? model.entries : Array(model.entries.prefix(3))) { entry in
                             candidate(entry)
                         }
@@ -261,6 +266,10 @@ private struct LookupPanel: View {
             HStack {
                 Image(systemName:picked ? "checkmark.circle.fill":"circle").foregroundStyle(Theme.blue)
                 VStack(alignment:.leading,spacing:3) {
+                    if case .recommend(let key,let clue) = model.visibleAdvice, key == entry.key {
+                        Label("AI 建议 · 原句线索「\(clue)」",systemImage:"sparkles")
+                            .font(.footnote).foregroundStyle(Theme.blue)
+                    }
                     Text("\(entry.lemma) · \(entry.pos)  \(entry.meaning)").foregroundStyle(Theme.ink)
                     if !entry.translations.isEmpty {
                         Text(entry.gloss).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(model.expanded ? nil : 2)

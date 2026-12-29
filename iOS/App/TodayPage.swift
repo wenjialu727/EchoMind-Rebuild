@@ -57,15 +57,23 @@ struct TodayPage: View {
                             }
                         }
                     } else { DataNotice(message: "最近材料暂时无法读取") }
+                    ListeningButton()
+                    HStack {
                     Button { flow.start() } label: {
                         Label("文本输入或粘贴",systemImage:"doc.badge.plus")
                             .frame(maxWidth:.infinity,minHeight:48)
                             .background(Theme.surface,in:RoundedRectangle(cornerRadius:14))
                     }.accessibilityIdentifier("today.import")
+                    Button { flow.startImage() } label: {
+                        Label("图片识别",systemImage:"photo")
+                            .frame(maxWidth:.infinity,minHeight:48)
+                            .background(Theme.surface,in:RoundedRectangle(cornerRadius:14))
+                    }.accessibilityIdentifier("today.image")
+                    }
                     Text("今日复习").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     if let daily = page.daily {
                         if daily.total == 0 && daily.completed == 0 { emptyReview }
-                        else { DailyCard(value: daily) }
+                        else { ReviewPanel(value: daily, entry:"today") }
                     } else { DataNotice(message: "复习任务暂时无法读取") }
                 } else {
                     DataNotice(message: "正在读取学习数据")
@@ -175,12 +183,33 @@ private struct Landscape: View {
 
 
 private struct SettingsPage: View {
+    @Environment(StudyData.self) private var data
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
+                AdviceSettingsSection()
+                Section("本机与隐私") {
+                    NavigationLink("本机数据说明") {
+                        List {
+                            if let error = data.error { DataNotice(message:error) }
+                            Section("卸载或更换设备前请注意") {
+                                Text("学习记录保存在这台 iPhone 上，应用内没有备份和跨设备同步。卸载可能永久丢失数据。")
+                            }
+                            Section("保存与删除") {
+                                Text("正文、原图、草稿、生词、复习日账和授权记录独立于临时缓存。空间不足时请腾出空间后重试，不要卸载应用。")
+                                Text("删除材料后保留已收藏的原句和进度。永久删除学习卡会清除该卡明细，当日用量仍保留。")
+                            }
+                            Section("图片与权限") {
+                                Text("系统选择器仅提供你选中的单张图片。文字识别在设备上完成，无需照片库全量权限。听力体验不使用麦克风。")
+                            }
+                        }.navigationTitle("本机数据说明")
+                    }
+                }.listRowBackground(Theme.surface)
                 Section("关于与许可") {
+                    Text("EchoMind · 课程版 " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "版本未知"))
+                    Text("离线词典 · WordNet 3.0 与中文开放词网").font(.subheadline)
                     ForEach(LicenseFile.allCases, id: \.rawValue) { file in
                         NavigationLink(file.title) {
                             ScrollView {

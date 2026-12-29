@@ -7,7 +7,14 @@ struct ReadingBook: Sendable {
     let revision, anchor: Int
     let state: String
     let marks: [SourcePosition:String]
-    var preview: Bool { doc.id == "D114" }
+    var audioKey: String? = nil
+    var listening: Bool { audioKey != nil }
+    var preview: Bool { doc.id == "D114" || doc.id == "A01" }
+    static var audioSample: ReadingBook? {
+        guard let sample else { return nil }
+        let doc = TextDocument(id:"A01",title:"听力体验 · 河边的一天",body:sample.doc.body,source:"sample",version:1)
+        return ReadingBook(doc:doc,revision:0,anchor:0,state:"preview",marks:[:],audioKey:"A01-v1")
+    }
     static var sample: ReadingBook? {
         guard let sample = ReadingSample.load() else { return nil }
         let doc = TextDocument(id:"D114",title:"河边的一天",body:sample.lines.joined(separator:"\n\n"),source:"sample",version:1)
@@ -36,6 +43,7 @@ struct WordOrigin: FetchableRecord, Decodable, Identifiable, Sendable {
 }
 
 struct CardInfo: Sendable {
+    let stamp: CardStamp
     let word, meaning, kind: String
     let level: Int
     let due: String?
@@ -53,14 +61,18 @@ private enum LearningSQL {
         UPDATE material SET anchor_u16=:anchor,revision=revision+1,updated_at=:now
         WHERE id=:mid AND current_no=:version AND revision=:rev AND kind='reading' AND state='active'
         """
+    static let playback = """
+        UPDATE material SET play_ms=:anchor,revision=revision+1,updated_at=:now
+        WHERE id=:mid AND current_no=:version AND revision=:rev AND kind='listening' AND state='active'
+        """
     static let changeState = """
         UPDATE material SET state=:state,revision=revision+1,updated_at=:now
-        WHERE id=:mid AND current_no=:version AND revision=:rev AND kind='reading' AND state<>:state
+        WHERE id=:mid AND current_no=:version AND revision=:rev AND state<>:state
         """
     static let occurrence = """
         INSERT INTO occurrence(id,origin_id,version_no,live_id,live_no,source_kind,sentence,
                                sentence_start,word_start,word_length,surface,created_at)
-        VALUES (:oid,:mid,:version,:mid,:version,'reading',:sentence,:line,:start,:length,:surface,:now)
+        VALUES (:oid,:mid,:version,:mid,:version,(SELECT kind FROM material WHERE id=:mid),:sentence,:line,:start,:length,:surface,:now)
         """
     static let link = """
         INSERT INTO card_context(card_id,occurrence_id,added_at) VALUES(:card,:oid,:now)
@@ -89,11 +101,15 @@ extension UserStore {
     private static var instant: Int64 { Int64(Date().timeIntervalSince1970*1000) }
 
     private static func book(_ id:String, db:Database) throws -> ReadingBook {
-        let doc = try document(id,db:db)
-        guard let row = try Row.fetchOne(db,sql:"SELECT state,revision,anchor_u16 FROM material WHERE id=?",arguments:[id])
+        guard let doc = try TextDocument.fetchOne(db,sql:"""
+            SELECT m.id,m.title,m.source,v.body,v.no AS version FROM material m
+            JOIN material_version v ON m.id=v.material_id AND v.no=m.current_no WHERE m.id=?
+            """,arguments:[id]),
+              let row = try Row.fetchOne(db,sql:"SELECT state,revision,anchor_u16,play_ms,audio_key FROM material WHERE id=?",arguments:[id])
         else { throw LearningFailure.unavailable }
-        let anchor: Int = row["anchor_u16"] ?? 0
-        guard anchor == 0 || ReadingMeter.percent(doc.body,anchor:anchor) != nil else { throw LearningFailure.invalid }
+        let key:String? = row["audio_key"]
+        let anchor: Int = row[key == nil ? "anchor_u16":"play_ms"] ?? 0
+        guard key != nil || anchor == 0 || ReadingMeter.percent(doc.body,anchor:anchor) != nil else { throw LearningFailure.invalid }
         let occurrences = try Row.fetchAll(db,sql:"""
             SELECT o.word_start,o.word_length,o.surface FROM occurrence o
             WHERE live_id=? AND live_no=? AND EXISTS(SELECT 1 FROM card_context c WHERE c.occurrence_id=o.id)
@@ -103,14 +119,17 @@ extension UserStore {
             let range = TextRange(start:item["word_start"],length:item["word_length"])
             marks[SourcePosition(material:id,version:doc.version,range:range)] = item["surface"]
         }
-        return ReadingBook(doc:doc,revision:row["revision"],anchor:anchor,state:row["state"],marks:marks)
+        return ReadingBook(doc:doc,revision:row["revision"],anchor:anchor,state:row["state"],marks:marks,audioKey:key)
     }
+
+    func reloadBook(_ id:String) throws -> ReadingBook { try queue.read { try Self.book(id,db:$0) } }
 
     func openBook(_ requested:String?) throws -> ReadingBook {
         try queue.write { db in
-            let sample = try requested ?? String.fetchOne(db,sql:"SELECT id FROM material WHERE sample_key='D114'")
+            let audio = requested == "A01"
+            let sample = try (audio ? nil : requested) ?? String.fetchOne(db,sql:"SELECT id FROM material WHERE sample_key=?",arguments:[audio ? "A01":"D114"])
             guard let id = sample else {
-                guard let preview = ReadingBook.sample else { throw LearningFailure.unavailable }
+                guard let preview = (audio ? ReadingBook.audioSample : ReadingBook.sample) else { throw LearningFailure.unavailable }
                 return preview
             }
             let current = try Self.book(id,db:db)
@@ -126,10 +145,10 @@ extension UserStore {
     }
 
     func checkpoint(_ value:ReadingBook,anchor:Int) throws -> ReadingBook {
-        guard value.state == "active", ReadingMeter.percent(value.doc.body,anchor:anchor) != nil
+        guard value.state == "active", anchor >= 0, value.listening || ReadingMeter.percent(value.doc.body,anchor:anchor) != nil
         else { throw LearningFailure.invalid }
         return try queue.write { db in
-            try db.execute(sql:LearningSQL.checkpoint,arguments:["anchor":anchor,"now":Self.instant,
+            try db.execute(sql:value.listening ? LearningSQL.playback : LearningSQL.checkpoint,arguments:["anchor":anchor,"now":Self.instant,
                 "mid":value.doc.id,"version":value.doc.version,"rev":value.revision])
             guard db.changesCount == 1 else { throw LearningFailure.changed }
             return try Self.book(value.doc.id,db:db)
@@ -148,20 +167,27 @@ extension UserStore {
 
     private static func resolve(_ input:ReadingBook, db:Database, now:Int64) throws -> String {
         if !input.preview { return input.doc.id }
-        guard ReadingBook.sample?.doc == input.doc else { throw LearningFailure.changed }
-        if let id = try String.fetchOne(db,sql:"SELECT id FROM material WHERE sample_key='D114'") { return id }
+        guard (input.listening ? ReadingBook.audioSample : ReadingBook.sample)?.doc == input.doc else { throw LearningFailure.changed }
+        if let id = try String.fetchOne(db,sql:"SELECT id FROM material WHERE sample_key=?",arguments:[input.doc.id]) { return id }
         let id = UUID().uuidString
         let digest = SHA256.hash(data:Data(TextInput(title:"",body:input.doc.body).canonical.utf8))
             .map { String(format:"%02x",$0) }.joined()
+        if input.listening {
+            try db.execute(sql:"""
+                INSERT INTO material(id,kind,source,sample_key,title,current_no,state,audio_key,play_ms,last_opened_at,created_at,updated_at)
+                VALUES(?,'listening','sample','A01',?,1,'active','A01-v1',0,?,?,?)
+                """,arguments:[id,input.doc.title,now,now,now])
+        } else {
         try db.execute(sql:"""
             INSERT INTO material(id,kind,source,sample_key,title,current_no,state,anchor_u16,last_opened_at,created_at,updated_at)
             VALUES(?,'reading','sample','D114',?,1,'active',0,?,?,?)
             """,arguments:[id,input.doc.title,now,now,now])
+        }
         try db.execute(sql:"INSERT INTO material_version VALUES (?,1,?,?,?)",arguments:[id,input.doc.body,digest,now])
         return id
     }
 
-    private static func resolveCard(_ choice:WordChoice,surface:String,now:Int64,db:Database) throws -> String {
+    static func resolveCard(_ choice:WordChoice,surface:String,now:Int64,db:Database) throws -> String {
         let id = UUID().uuidString
         switch choice {
         case .lex(let entry):
@@ -196,7 +222,7 @@ extension UserStore {
             }
             let now = Self.instant
             let id = try Self.resolve(input,db:db,now:now)
-            let actual = try Self.document(id,db:db)
+            let actual = try Self.book(id,db:db).doc
             guard actual.version == doc.version, actual.body.utf8.elementsEqual(doc.body.utf8) else { throw LearningFailure.changed }
             let card = try Self.resolveCard(choice,surface:context.surface,now:now,db:db)
             let oid: String
@@ -233,7 +259,7 @@ extension UserStore {
             guard let row = try Row.fetchOne(db,sql:"SELECT * FROM learning_card WHERE id=?",arguments:[id])
             else { throw LearningFailure.unavailable }
             let sources = try WordOrigin.fetchAll(db,sql:LearningSQL.sources,arguments:["card":id])
-            return CardInfo(word:row["display_word"],meaning:row["meaning"],kind:row["kind"],level:row["level"],
+            return CardInfo(stamp:try Self.cardStamp(id,db),word:row["display_word"],meaning:row["meaning"],kind:row["kind"],level:row["level"],
                             due:row["due_day"],paused:row["paused"],sources:sources)
         }
     }

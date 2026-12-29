@@ -66,6 +66,13 @@ struct WordList: View {
 
 struct WordDetail: View {
     let id: String
+    @Environment(\.dismiss) private var dismiss
+    @Environment(StudyData.self) private var data
+    @State private var selected: WordOrigin?
+    @State private var action: String?
+    @State private var busy = false
+    @State private var warning: String?
+    @State private var operation = UUID().uuidString
     @State private var item: CardInfo?
     @State private var failed = false
     @State private var retry = 0
@@ -95,6 +102,7 @@ struct WordDetail: View {
                                 NavigationLink("回看原文") { HistoryPage(source:source) }
                                     .frame(minHeight:44).foregroundStyle(Theme.blue).accessibilityIdentifier("word.original")
                             }
+                            Button("改选这一处") { selected = source }.frame(minHeight:44)
                         }.padding(16).background(Theme.surface,in:RoundedRectangle(cornerRadius:20))
                     }
                 }.padding(18)
@@ -104,16 +112,67 @@ struct WordDetail: View {
             } else { ProgressView() }
         }
         .paperPage().navigationTitle("学习卡").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let item {
+                ToolbarItem(placement:.primaryAction) {
+                    Menu {
+                        Button(item.paused ? "恢复复习":"暂停复习") { action = "pause" }
+                        Button("永久删除",role:.destructive) { operation = UUID().uuidString; action = "delete" }
+                    } label: { Image(systemName:"ellipsis.circle").frame(width:44,height:44) }
+                    .accessibilityLabel("学习卡操作").disabled(busy)
+                }
+            }
+        }
+        .confirmationDialog(action == "delete" ? "永久删除学习卡？" : (item?.paused == true ? "恢复复习？":"暂停复习？"),
+                            isPresented:Binding(get:{ action != nil },set:{ if !$0 { action = nil } }), titleVisibility:.visible) {
+            if let item {
+                if action == "delete" {
+                    Button("永久删除",role:.destructive) { apply(item,delete:true) }
+                    if !item.paused { Button("改为暂停") { apply(item,delete:false) } }
+                } else { Button("确认") { apply(item,delete:false) } }
+            }
+            Button("取消",role:.cancel) {}
+        } message: {
+            if let item {
+                Text("\(item.word) · \(item.meaning) · \(item.sources.count) 处 · 等级 \(item.level)\n" +
+                     (action == "delete" ? "将清除该卡、出处关联和复习明细。保留原材料、其他义项和当日用量。无法撤销。" :
+                        "保留成绩、出处与原到期时间。暂停会结束当前未完成题。"))
+            }
+        }
+        .alert("未能更新",isPresented:Binding(get:{ warning != nil },set:{ if !$0 { warning = nil } })) {
+            Button("重新读取") { retry += 1 }
+            Button("取消",role:.cancel) {}
+        } message: { Text(warning ?? "") }
+        .sheet(item:$selected) { source in
+            if let item { MoveSheet(info:item,source:source) { retry += 1 } }
+        }
         .task(id:retry) {
             failed = false
             let cardID = id
             do { item = try await StudyDatabase.shared.access { try $0.card(cardID) } }
-            catch { failed = true }
+            catch { item = nil; failed = true }
+        }
+    }
+
+    private func apply(_ info:CardInfo,delete:Bool) {
+        guard !busy else { return }
+        busy = true
+        let op = operation
+        Task {
+            defer { busy = false }
+            do {
+                try await StudyDatabase.shared.access { store in
+                    if delete { try store.erase(info,op:op) }
+                    else { try store.setPaused(info,!info.paused) }
+                }
+                if delete { dismiss() } else { retry += 1 }
+                await data.refresh()
+            } catch { warning = "数据已变化或暂时不可写，请重新核对学习卡。" }
         }
     }
 }
 
-private struct HistoryPage: View {
+struct HistoryPage: View {
     let source: WordOrigin
     @State private var past: PastText?
     @State private var failed = false

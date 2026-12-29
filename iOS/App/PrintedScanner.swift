@@ -2,7 +2,7 @@ import Foundation
 import ImageIO
 import Vision
 
-enum ScanFailure: Error { case image, language, noEnglish }
+enum ScanFailure: Error { case image, language, empty, noEnglish }
 
 actor PrintedScanner {
     func read(_ data: Data, crop: PageCrop, turns: Int) throws -> String {
@@ -45,6 +45,7 @@ actor PrintedScanner {
             output += text
             previous = box
         }
+        guard !output.isEmpty else { throw ScanFailure.empty }
         guard output.range(of: "[A-Za-z]", options: .regularExpression) != nil else { throw ScanFailure.noEnglish }
         return output
     }

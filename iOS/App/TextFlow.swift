@@ -4,7 +4,9 @@ import UIKit
 @MainActor
 @Observable
 final class TextFlow {
-    enum Screen { case checking, resume, editing, duplicates, preview, reading }
+    enum Screen { case checking, resume, adjusting, editing, duplicates, preview, reading }
+    var photo = PhotoEditor()
+    private var wantsImage = false
     var presented = false
     var menu = false
     var screen = Screen.checking
@@ -28,9 +30,15 @@ final class TextFlow {
 
     var input: TextInput { TextInput(title:title,body:body) }
 
-    func start() {
+    func start() { open(image:false) }
+    func startImage() { open(image:true) }
+
+    private func open(image:Bool) {
         guard !presented else { return }
         pending?.cancel()
+        wantsImage = image
+        photo.cancel()
+        photo = PhotoEditor()
         problem = nil
         notice = nil
         document = nil
@@ -50,8 +58,44 @@ final class TextFlow {
                 if let saved = try await database.access({ try $0.fetchDraft() }) {
                     draft = saved
                     screen = .resume
-                } else { edit(TextDraft()) }
+                } else { begin() }
             } catch { problem = "草稿读取失败，请重试。不会覆盖已有内容。" }
+        }
+    }
+
+    private func begin() {
+        edit(TextDraft())
+        if wantsImage { screen = .adjusting }
+    }
+
+    func resume() {
+        guard !busy else { return }
+        let saved = draft
+        edit(saved)
+        if saved.kind == "image" {
+            busy = true
+            Task {
+                defer { busy = false }
+                do {
+                    let source = try await database.access { try $0.draftPhoto(saved) }
+                    try photo.restore(source,asset:saved.asset_id)
+                    if saved.body.isEmpty { screen = .adjusting }
+                } catch {
+                    problem = "原图不可用，已保留校对文字。可复制正文，或重新选择图片。"
+                }
+            }
+        }
+    }
+
+    func adjustPhoto() {
+        guard !busy, !composing else { return }
+        busy = true
+        pending?.cancel()
+        Task {
+            defer { busy = false }
+            guard await flush() else { return }
+            photo.begin()
+            screen = .adjusting
         }
     }
 
@@ -93,7 +137,7 @@ final class TextFlow {
         let operation = Task { @MainActor in
             defer { self.write = nil }
             do {
-                if t.isEmpty && b.isEmpty {
+                if base.kind == "text" && t.isEmpty && b.isEmpty {
                     if base.revision > 0 { try await database.access { try $0.discard(base) } }
                     draft = TextDraft()
                 } else {
@@ -134,7 +178,9 @@ final class TextFlow {
                 } catch { problem = "草稿未删除，请重试。"; return }
             } else if !(await flush()) { return }
             await data.refresh()
-            if restart { edit(TextDraft()) } else { presented = false }
+            photo.cancel()
+            photo = PhotoEditor()
+            if restart { begin() } else { presented = false }
         }
     }
 
@@ -160,6 +206,7 @@ final class TextFlow {
                     } else { screen = .duplicates }
                 case .saved(let value):
                     matches = []
+                    photo = PhotoEditor()
                     await data.refresh()
                     if study { document = value; screen = .reading }
                     else { notice = value; presented = false }

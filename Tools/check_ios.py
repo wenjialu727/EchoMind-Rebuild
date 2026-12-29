@@ -42,7 +42,10 @@ class BuildContract(unittest.TestCase):
         for name, target in targets.items():
             for source in target["sources"]:
                 path = source if isinstance(source, str) else source["path"]
-                self.assertTrue((IOS / path).exists(), path)
+                if path in ("../Resources/A01-v1.wav","../Resources/A01-v1.m4a"):
+                    self.assertTrue(source.get("optional"))
+                else:
+                    self.assertTrue((IOS / path).exists(), path)
             if name != "EchoMind":
                 self.assertIn({"target": "EchoMind"}, target["dependencies"])
         self.assertIn("../Core", targets["EchoMind"]["sources"])
@@ -97,6 +100,23 @@ class BuildContract(unittest.TestCase):
         for tool in ("verify_evidence.py", "select_simulator.py", "VerifyMovie.swift"):
             self.assertTrue((ROOT / "Tools" / tool).is_file(), tool)
         self.assertIn("retention-days: 2", raw)
+
+    def test_sprint_connections(self):
+        app = ROOT / "iOS/App"
+        today = (app / "TodayPage.swift").read_text("utf8")
+        for token in ('AdviceSettingsSection()', '本机数据说明', 'flow.startImage()', 'ReviewPanel(', 'ListeningButton()'):
+            self.assertIn(token,today)
+        collection = (app / "StudyData.swift").read_text("utf8")
+        for token in ('MaterialLibrary(', 'ReviewPanel(', 'store.reclaimPhotos()'):
+            self.assertIn(token,collection)
+        self.assertIn('MoveSheet(', (app / "WordPages.swift").read_text("utf8"))
+        self.assertIn('AudioStrip(', (app / "StudyReader.swift").read_text("utf8"))
+
+    def test_batch_build(self):
+        doc = yaml.safe_load((ROOT / ".github/workflows/ios.yml").read_text())
+        self.assertTrue(doc["on"]["workflow_dispatch"]["inputs"]["release"]["default"])
+        release = next(x for x in doc["jobs"]["simulator"]["steps"] if x.get("run") == "bash Tools/ios.sh release")
+        self.assertEqual(release["if"], "inputs.release == true")
 
     def test_release_is_independent_of_boot(self):
         job = yaml.safe_load((ROOT / ".github/workflows/ios.yml").read_text(encoding="utf-8"))

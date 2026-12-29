@@ -43,6 +43,12 @@ targets:
         buildPhase: resources
       - path: ../Resources/Generated/lex-rank.json
         buildPhase: resources
+      - path: ../Resources/A01-v1.m4a
+        optional: true
+        buildPhase: resources
+      - path: ../Resources/A01-v1.wav
+        optional: true
+        buildPhase: resources
       - path: ../Resources/D114.txt
         buildPhase: resources
       - path: ../preflight/licenses

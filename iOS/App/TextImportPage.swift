@@ -45,7 +45,7 @@ private struct BodyEditor: UIViewRepresentable {
         view.selectedRange = flow.selection ?? NSRange(location:flow.body.utf16.count,length:0)
         view.delegate = context.coordinator
         flow.editor = view
-        Task { @MainActor [weak view] in view?.becomeFirstResponder() }
+        if flow.draft.kind == "text" { Task { @MainActor [weak view] in view?.becomeFirstResponder() } }
         return view
     }
     func updateUIView(_ view: UITextView, context: Context) {
@@ -79,6 +79,7 @@ struct TextImportPage: View {
                         VStack { warning; Button("重试") { flow.load() } }
                     }
                 case .resume: resume
+                case .adjusting: PhotoAdjustment(flow:flow)
                 case .editing: editing
                 case .duplicates: duplicate
                 case .reading, .preview:
@@ -95,10 +96,14 @@ struct TextImportPage: View {
             .navigationTitle(heading)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) {
-                    Button(flow.screen == .preview || flow.screen == .duplicates ? "返回" : "关闭") {
+                    Button(flow.screen == .preview || flow.screen == .duplicates || flow.screen == .adjusting ? "返回" : "关闭") {
                         switch flow.screen {
                         case .preview: flow.screen = .duplicates
                         case .duplicates: flow.screen = .editing
+                        case .adjusting:
+                            flow.photo.begin()
+                            if flow.draft.revision > 0 { flow.edit(flow.draft) }
+                            else { flow.presented = false }
                         case .editing:
                             hideKeyboard()
                             if flow.draft.revision == 0 && flow.title.isEmpty && flow.body.isEmpty {
@@ -130,7 +135,9 @@ struct TextImportPage: View {
 
     private var heading: String {
         switch flow.screen {
-        case .checking,.editing: "文本导入"
+        case .adjusting: "图片识别"
+        case .checking: "新建材料"
+        case .editing: flow.draft.kind == "image" ? "图片校对" : "文本导入"
         case .resume: "发现未完成的草稿"
         case .duplicates: "正文重复"
         case .preview: "只读预览"
@@ -158,12 +165,8 @@ struct TextImportPage: View {
                 Text(name.isEmpty ? "未命名草稿" : name).font(.title2.bold())
                 Text(Date(timeIntervalSince1970:Double(value.updated_at)/1000),format:.dateTime.year().month().day().hour().minute())
                     .font(.subheadline)
-                if value.kind == "text" {
-                    Button("继续编辑") { flow.edit(value) }.buttonStyle(.borderedProminent)
-                    Button("放弃草稿并新建",role:.destructive) { confirmDiscard = true }
-                } else {
-                    Text("图片草稿已保留，当前不能用文本替换。")
-                }
+                Button("继续编辑") { flow.resume() }.buttonStyle(.borderedProminent)
+                Button("放弃草稿并新建",role:.destructive) { confirmDiscard = true }
                 warning
             }.disabled(flow.busy).frame(maxWidth:.infinity,alignment:.leading).padding(20)
         }
@@ -173,6 +176,7 @@ struct TextImportPage: View {
         let input = flow.input
         return ScrollView {
             VStack(alignment:.leading,spacing:10) {
+                if flow.draft.kind == "image" { PhotoComparison(flow:flow) }
                 TextField("标题（选填）",text:Binding(get:{ flow.title },set:{ flow.title = $0; flow.change() }))
                     .focused($titleFocus).autocorrectionDisabled().submitLabel(.done)
                     .padding(14).background(Theme.surface,in:RoundedRectangle(cornerRadius:14))
@@ -186,7 +190,7 @@ struct TextImportPage: View {
                     Spacer()
                     Button("粘贴正文") { flow.paste() }.frame(minHeight:44).disabled(flow.composing)
                 }
-                BodyEditor(flow:flow).frame(height:260).clipShape(RoundedRectangle(cornerRadius:16))
+                BodyEditor(flow:flow).frame(height:flow.draft.kind == "image" ? 176:260).clipShape(RoundedRectangle(cornerRadius:16))
                 Text("\(input.count) / 50,000 字 · \(flow.words) 词").font(.footnote).foregroundStyle(Theme.secondary)
             }.padding(.horizontal,20).padding(.vertical,12).disabled(flow.busy)
         }

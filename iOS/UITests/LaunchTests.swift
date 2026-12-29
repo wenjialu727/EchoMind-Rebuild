@@ -46,6 +46,14 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
         XCTAssertTrue(bar.buttons["今天"].isSelected)
 
+        let listen = app.buttons["sample.listen"]
+        XCTAssertTrue(listen.waitForExistence(timeout:12))
+        listen.tap()
+        XCTAssertTrue(app.textViews["reader.text"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.staticTexts["audio.missing"].waitForExistence(timeout:8) || app.buttons["播放"].exists)
+        capture("13-listening")
+        app.buttons["reading.close"].tap()
+        XCTAssertTrue(bar.waitForExistence(timeout:12))
         let start = app.buttons["today.import"]
         XCTAssertTrue(start.waitForExistence(timeout: 12))
         start.tap()
@@ -88,5 +96,30 @@ final class LaunchTests: XCTestCase {
         original.tap()
         XCTAssertTrue(app.textViews["reader.text"].waitForExistence(timeout: 15))
         capture("12-origin")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(bar.waitForExistence(timeout:20))
+        bar.buttons["复习"].tap()
+        func press(_ id:String) {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.wait(for:\.isHittable,toEqual:true,timeout:15),id)
+            button.tap()
+        }
+        press("review.start")
+        XCTAssertTrue(app.buttons["review.reveal"].waitForExistence(timeout:15))
+        capture("14-prompt")
+        press("review.reveal")
+        XCTAssertTrue(app.buttons["review.known"].waitForExistence(timeout:12))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(bar.waitForExistence(timeout:20))
+        bar.buttons["复习"].tap()
+        press("review.start")
+        press("review.known")
+        XCTAssertTrue(app.buttons["review.next"].waitForExistence(timeout:15))
+        capture("15-feedback")
+        press("review.next")
+        XCTAssertTrue(app.staticTexts["review.score"].waitForExistence(timeout:15))
+        capture("16-results")
     }
 }

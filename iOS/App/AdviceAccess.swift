@@ -1,0 +1,144 @@
+import Foundation
+import GRDB
+import Observation
+import Security
+
+struct AdviceConsent: Equatable, Sendable {
+    let notice: String
+    let granted: Bool
+    let generation: Int
+    static let empty = Self(notice:"",granted:false,generation:0)
+}
+
+extension UserStore {
+    private static let consentSQL = """
+        INSERT INTO consent(task,notice_version,decision,generation,updated_at)
+        VALUES('disambiguation',?,?,?,?)
+        ON CONFLICT(task) DO UPDATE SET
+          notice_version=excluded.notice_version, decision=excluded.decision,
+          generation=excluded.generation, updated_at=excluded.updated_at
+        WHERE consent.generation=?
+        """
+
+    private static func consent(_ db:Database) throws -> AdviceConsent {
+        guard let row = try Row.fetchOne(db,sql:"SELECT * FROM consent WHERE task='disambiguation'") else {
+            return .empty
+        }
+        let notice:String = row["notice_version"], state:String = row["decision"]
+        let generation:Int = row["generation"]
+        guard !notice.isEmpty, ["granted","revoked"].contains(state), generation > 0 else {
+            throw Failure.invalidSchema
+        }
+        return AdviceConsent(notice:notice,granted:state == "granted",generation:generation)
+    }
+
+    func adviceConsent() throws -> AdviceConsent { try queue.read { try Self.consent($0) } }
+
+    func changeConsent(from prior:AdviceConsent, notice:String, grant:Bool) throws -> AdviceConsent {
+        try queue.write { db in
+            let current = try Self.consent(db)
+            if !grant && !current.granted { return current }
+            guard !notice.isEmpty, prior == current, prior.generation < Int.max else { throw Failure.incompatible }
+            let next = AdviceConsent(notice:notice,granted:grant,generation:prior.generation + 1)
+            try db.execute(sql:Self.consentSQL,arguments:[
+                notice,grant ? "granted" : "revoked",next.generation,Int64(Date().timeIntervalSince1970*1000),prior.generation
+            ])
+            guard db.changesCount == 1, try Self.consent(db) == next else { throw Failure.incompatible }
+            return next
+        }
+    }
+}
+
+/// A release must explicitly pin the reviewed destination and notice. No user-entered URL.
+struct AdviceDeployment: Sendable {
+    static let approved: Self? = nil
+    let url: URL
+    let notice, recipient, region, retentionAndTraining, cost:String
+
+    var verified:Bool {
+        url.scheme == "https" && url.host != nil && url.user == nil && url.password == nil &&
+        url.query == nil && url.fragment == nil && url.path == "/v1/disambiguations" &&
+        [notice,recipient,region,retentionAndTraining,cost].allSatisfy { !$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+    }
+
+    // Provision only the time-limited, endpoint-scoped token via an approved device channel.
+    func session() -> String? {
+        guard verified,let bundle = Bundle.main.bundleIdentifier else { return nil }
+        let query:[String:Any] = [
+            kSecClass as String:kSecClassGenericPassword, kSecAttrService as String:bundle + ".disambiguation",
+            kSecAttrAccount as String:notice, kSecReturnData as String:true, kSecMatchLimit as String:kSecMatchLimitOne,
+            kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary,&item) == errSecSuccess,
+              let data = item as? Data, let token = String(data:data,encoding:.ascii),
+              (43...128).contains(token.count),
+              token.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }) else { return nil }
+        return token
+    }
+}
+
+@MainActor @Observable
+final class AdviceAccess {
+    static let shared = AdviceAccess(read:readStored,write:writeStored)
+
+    private static func readStored() async throws -> AdviceConsent {
+        try await StudyDatabase.shared.access { try $0.adviceConsent() }
+    }
+
+    private static func writeStored(_ old:AdviceConsent,_ version:String,_ grant:Bool) async throws -> AdviceConsent {
+        try await StudyDatabase.shared.access { try $0.changeConsent(from:old,notice:version,grant:grant) }
+    }
+
+    private let read: @MainActor () async throws -> AdviceConsent
+    private let write: @MainActor (AdviceConsent,String,Bool) async throws -> AdviceConsent
+    private(set) var record: AdviceConsent?
+    private(set) var busy = false
+    private(set) var revocationFailed = false
+    private(set) var blockedSession = false
+    @ObservationIgnored weak var reader: ReaderModel?
+
+    init(read:@escaping @MainActor () async throws -> AdviceConsent,
+         write:@escaping @MainActor (AdviceConsent,String,Bool) async throws -> AdviceConsent) {
+        self.read = read
+        self.write = write
+    }
+
+    func permits(_ version:String) -> Bool {
+        !busy && !revocationFailed && !blockedSession && record?.granted == true && record?.notice == version
+    }
+
+    func invalidateSession() {
+        blockedSession = true
+        reader?.cancelAdvice()
+    }
+
+    func reload() async {
+        guard !busy && !revocationFailed else { return }
+        busy = true
+        defer { busy = false }
+        let next = try? await read()
+        if record != next { reader?.cancelAdvice() }
+        record = next
+    }
+
+    func grant(_ version:String,expected:AdviceConsent) async {
+        guard !busy, !revocationFailed, !blockedSession, expected == record, !permits(version) else { return }
+        busy = true
+        defer { busy = false }
+        record = try? await write(expected,version,true)
+    }
+
+    func revoke() async {
+        guard !busy,let old = record,old.granted else { return }
+        busy = true
+        reader?.cancelAdvice()
+        defer { busy = false }
+        do {
+            record = try await write(old,old.notice,false)
+            revocationFailed = false
+        } catch {
+            revocationFailed = true
+        }
+    }
+}

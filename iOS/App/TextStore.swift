@@ -7,6 +7,7 @@ struct TextDraft: FetchableRecord, Decodable, Sendable {
     let revision: Int
     let title, body, kind: String
     let updated_at: Int64
+    let asset_id, image_transform: String?
 
     init() {
         id = UUID().uuidString
@@ -15,6 +16,8 @@ struct TextDraft: FetchableRecord, Decodable, Sendable {
         body = ""
         kind = "text"
         updated_at = 0
+        asset_id = nil
+        image_transform = nil
     }
 }
 
@@ -41,6 +44,10 @@ private enum ImportSQL {
         UPDATE draft SET title=:title,body=:body,updated_at=:now,revision=revision+1
         WHERE slot=1 AND kind='text' AND id=:id AND revision=:rev
         """
+    static let savePhotoText = """
+        UPDATE draft SET title=:title,body=:body,updated_at=:now,revision=revision+1
+        WHERE slot=1 AND kind='image' AND id=:id AND revision=:rev AND asset_id=:aid
+        """
     static let removeDraft = """
         DELETE FROM draft WHERE slot=1 AND kind='text' AND id=:id AND revision=:rev
         """
@@ -57,6 +64,12 @@ private enum ImportSQL {
         VALUES (:mid,'reading','text',:title,1,CASE WHEN :active THEN 'active' ELSE 'new' END,
                 CASE WHEN :active THEN 0 END,CASE WHEN :active THEN :now END,:now,:now)
         """
+    static let insertPhotoMaterial = """
+        INSERT INTO material(id,kind,source,title,current_no,state,anchor_u16,last_opened_at,
+                             created_at,updated_at,asset_id,image_transform)
+        VALUES (:mid,'reading','image',:title,1,CASE WHEN :active THEN 'active' ELSE 'new' END,
+                CASE WHEN :active THEN 0 END,CASE WHEN :active THEN :now END,:now,:now,:aid,:transform)
+        """
     static let insertVersion = """
         INSERT INTO material_version(material_id,no,body,match_digest,created_at) VALUES (:mid,1,:body,:digest,:now)
         """
@@ -67,19 +80,22 @@ private enum ImportSQL {
 }
 
 extension UserStore {
-    private static func draft(_ db: Database) throws -> TextDraft? {
-        try TextDraft.fetchOne(db,sql:"SELECT id,revision,title,body,kind,updated_at FROM draft WHERE slot=1")
+    static func draft(_ db: Database) throws -> TextDraft? {
+        try TextDraft.fetchOne(db,sql:"SELECT id,revision,title,body,kind,updated_at,asset_id,image_transform FROM draft WHERE slot=1")
     }
 
     func fetchDraft() throws -> TextDraft? { try queue.read { try Self.draft($0) } }
 
     func persist(_ base: TextDraft, title: String, body: String) throws -> TextDraft {
-        guard base.kind == "text" else { throw ImportFailure.stale }
+        guard base.kind == "text" || (base.kind == "image" && base.revision > 0) else { throw ImportFailure.stale }
         let text = TextInput.lines(body)
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         return try queue.write { db in
             if base.revision == 0 {
                 try db.execute(sql:ImportSQL.createDraft,arguments:["id":base.id,"title":title,"body":text,"now":now])
+            } else if let aid = base.asset_id {
+                try db.execute(sql:ImportSQL.savePhotoText,arguments:["id":base.id,"title":title,"body":text,
+                                                                       "now":now,"rev":base.revision,"aid":aid])
             } else {
                 try db.execute(sql:ImportSQL.updateDraft,arguments:["id":base.id,"title":title,"body":text,
                                                                     "now":now,"rev":base.revision])
@@ -90,11 +106,13 @@ extension UserStore {
     }
 
     private static func remove(_ draft: TextDraft, db: Database) throws {
+        if draft.kind == "image" { return try clearPhotoDraft(draft,db:db) }
         try db.execute(sql:ImportSQL.removeDraft,arguments:["id":draft.id,"rev":draft.revision])
         guard db.changesCount == 1 else { throw ImportFailure.stale }
     }
 
     func discard(_ draft: TextDraft) throws {
+        defer { if draft.kind == "image" { reclaimPhotos() } }
         try queue.write { try Self.remove(draft, db:$0) }
     }
 
@@ -113,15 +131,30 @@ extension UserStore {
 
     func submit(_ draft: TextDraft, study: Bool, confirmed: [TextDocument]? = nil) throws -> ImportResult {
         let input = TextInput(title:draft.title,body:draft.body)
-        guard draft.kind == "text", draft.revision > 0, input.issue == nil else { throw ImportFailure.invalid }
+        guard ["text","image"].contains(draft.kind), draft.revision > 0, input.issue == nil else { throw ImportFailure.invalid }
         let digest = SHA256.hash(data:Data(input.canonical.utf8)).map { String(format:"%02x",$0) }.joined()
+        defer { if draft.kind == "image" { reclaimPhotos() } }
+        var imageID: String?
+        if draft.kind == "image" {
+            // Check for an acknowledged import before touching a now-retired draft image.
+            if let replay = try queue.read({ db -> TextDocument? in
+                guard let row = try Row.fetchOne(db,sql:ImportSQL.receipt,arguments:["id":draft.id])
+                else { return nil }
+                guard let id:String = row["material_id"] else { throw ImportFailure.unavailable }
+                return try Self.document(id,db:db)
+            }) { return .saved(replay) }
+            let photo = try draftPhoto(draft)
+            imageID = try stagePhoto(photo.data)
+        }
+        let ready = imageID
         return try queue.write { db in
             if let row = try Row.fetchOne(db,sql:ImportSQL.receipt,arguments:["id":draft.id]) {
                 guard let id: String = row["material_id"] else { throw ImportFailure.unavailable }
                 return .saved(try Self.document(id,db:db))
             }
             guard let current = try Self.draft(db), current.id == draft.id, current.revision == draft.revision,
-                  current.kind == "text", current.body.utf8.elementsEqual(draft.body.utf8),
+                  current.kind == draft.kind, current.asset_id == draft.asset_id,
+                  current.image_transform == draft.image_transform, current.body.utf8.elementsEqual(draft.body.utf8),
                   current.title.utf8.elementsEqual(draft.title.utf8) else { throw ImportFailure.stale }
             let found = try TextDocument.fetchAll(db,sql:ImportSQL.matches,arguments:["digest":digest])
                 .filter { input.matches($0.body) }
@@ -130,7 +163,13 @@ extension UserStore {
             } else if !found.isEmpty { return .duplicates(found) }
             let id = UUID().uuidString
             let now = Int64(Date().timeIntervalSince1970 * 1000)
-            try db.execute(sql:ImportSQL.insertMaterial,arguments:["mid":id,"title":input.name,"active":study,"now":now])
+            if let ready {
+                try Self.promotePhoto(ready,db:db)
+                try db.execute(sql:ImportSQL.insertPhotoMaterial,arguments:["mid":id,"title":input.name,"active":study,
+                    "now":now,"aid":ready,"transform":draft.image_transform])
+            } else {
+                try db.execute(sql:ImportSQL.insertMaterial,arguments:["mid":id,"title":input.name,"active":study,"now":now])
+            }
             try db.execute(sql:ImportSQL.insertVersion,arguments:["mid":id,"body":input.body,"digest":digest,"now":now])
             try db.execute(sql:ImportSQL.recordImport,arguments:["mid":id,"id":draft.id,"now":now])
             try Self.remove(draft,db:db)

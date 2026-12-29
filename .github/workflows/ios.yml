@@ -7,6 +7,11 @@ name: EchoMind simulator evidence
         type: boolean
         default: false
         required: true
+      release:
+        description: "Include Release compilation (required for final evidence)"
+        type: boolean
+        default: true
+        required: true
       host:
         description: "Standard macOS image (one job only)"
         type: choice
@@ -38,6 +43,7 @@ jobs:
       - name: Debug build, XCTest and navigation evidence
         run: bash Tools/ios.sh test
       - name: Release compile without simulator boot
+        if: inputs.release == true
         run: bash Tools/ios.sh release
       - name: Save allowlisted simulator evidence
         if: always()

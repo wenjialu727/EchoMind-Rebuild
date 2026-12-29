@@ -3,12 +3,29 @@ import SwiftUI
 @MainActor
 @Observable
 final class ReaderModel {
+    let player = LocalPlayer()
+    var playing = false
+    var duration = 0
+    @ObservationIgnored var soundTick: Task<Void,Never>?
     var book: ReadingBook?
     var index: ReadingIndex?
     var current: TextRange?
     var context: ReadingContext?
     var entries: [DictionaryEntry] = []
-    var selected: DictionaryEntry?
+    var selected: DictionaryEntry? {
+        didSet {
+            manualRevision += 1
+            cancelAdvice()
+        }
+    }
+    var opening = 0
+    var manualRevision = 0
+    var advicePreview: AdvicePacket?
+    var adviceNote: String?
+    var advising = false
+    var adviceResult: (AdviceSnapshot, AdviceResult)?
+    @ObservationIgnored var adviceWork: Task<Void,Never>?
+    @ObservationIgnored var adviceGate = AdviceGate()
     var expanded = false
     var personal = false
     var draft = ""
@@ -42,6 +59,7 @@ final class ReaderModel {
             let value = try await db.access { try $0.openBook(id) }
             book = value
             anchor = value.anchor
+            loadSound()
             index = ReadingIndex(text:value.doc.body,material:value.doc.id,version:value.doc.version)
             percent = ReadingMeter.percent(value.doc.body,anchor:value.anchor) ?? 0
             if !value.preview { await data.refresh() }
@@ -49,11 +67,23 @@ final class ReaderModel {
     }
 
     func moved(_ offset:Int, end:Bool) {
-        guard let book, let count = ReadingMeter.percent(book.doc.body,anchor:offset) else { return }
+        guard let book, !book.listening, let count = ReadingMeter.percent(book.doc.body,anchor:offset) else { return }
         anchor = offset
         percent = end ? 100 : count
         atEnd = end
         if book.state == "active" && !saving { record() }
+    }
+
+    func refreshMarks() {
+        saved = nil
+        Task {
+            await progress?.value
+            guard let base = book,!base.preview else { return }
+            do {
+                let latest = try await db.access { try $0.reloadBook(base.doc.id) }
+                if latest.revision == book?.revision { book = latest }
+            } catch { problem = "请重新打开材料以更新高亮。" }
+        }
     }
 
     func record() {
@@ -74,6 +104,7 @@ final class ReaderModel {
     }
 
     func complete() {
+        stopSound()
         guard !saving else { return }
         saving = true
         Task {
@@ -111,11 +142,15 @@ final class ReaderModel {
     }
 
     func pick(_ word:TextRange?) {
+        stopSound()
         guard current != word else { return }
         protect { [weak self] in self?.switchTo(word) }
     }
 
     func switchTo(_ word:TextRange?) {
+        opening += 1
+        cancelAdvice()
+        adviceGate = AdviceGate()
         query = UUID()
         operation = UUID().uuidString
         current = word
@@ -162,6 +197,7 @@ final class ReaderModel {
 
     func confirm(separate:Bool = false) {
         guard !saving,let current,let choice,context != nil else { return }
+        cancelAdvice()
         saving = true
         let op = operation
         Task {
@@ -179,6 +215,7 @@ final class ReaderModel {
                 }
                 switchTo(nil)
                 saved = value
+                if value.book.listening { record() }
                 await data?.refresh()
             } catch LearningFailure.otherSense {
                 askingSeparate = true

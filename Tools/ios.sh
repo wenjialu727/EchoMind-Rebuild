@@ -77,6 +77,8 @@ python3 Tools/test_storage.py
 python3 Tools/test_shared.py
 python3 Tools/test_import.py
 python3 Tools/test_learning.py
+python3 Tools/test_management.py
+python3 Tools/test_materials.py
 python3 Tools/test_lexicon.py
 "$out/xcodegen/bin/xcodegen" generate --spec iOS/project.yml
 mkdir -p "$(dirname "$lock")"
