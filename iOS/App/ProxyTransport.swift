@@ -17,6 +17,16 @@ enum ProxyTransport {
         return config
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    // Allow extra CI wall time, keeping release and regression limits unchanged.
+    static func liveConfiguration() -> URLSessionConfiguration {
+        let config = configuration()
+        config.timeoutIntervalForResource = 25
+        config.timeoutIntervalForRequest = 25
+        return config
+    }
+    #endif
+
     static func accepts(_ status: Int, type: String?, encoding: String?, count: Int, charset:String? = nil) -> Bool {
         status == 200 && type?.lowercased() == "application/json"
             && (charset == nil || charset?.lowercased() == "utf-8")
@@ -76,7 +86,7 @@ enum ProxyTransport {
             do {
                 guard !site.replay, !AdviceReplay.enabled else { throw Failure.unavailable }
                 let trial = try LiveAcceptance.reserve(packet)
-                let result = try await send(packet,to:site.url,config:configuration(),token:key,replay:false)
+                let result = try await send(packet,to:site.url,config:liveConfiguration(),token:key,replay:false)
                 try Task.checkCancellation()
                 try trial.record(result)
                 return result

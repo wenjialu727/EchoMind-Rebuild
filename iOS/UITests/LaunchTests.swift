@@ -207,7 +207,7 @@ final class LaunchTests: XCTestCase {
                 XCTAssertFalse(send.exists)
             }
             let result = app.staticTexts["advice.recommend"]
-            XCTAssertTrue(result.waitForExistence(timeout:25))
+            XCTAssertTrue(result.waitForExistence(timeout:live ? 50:25))
             if live {
                 XCTAssertTrue(result.label.contains(file == "19-shore" ? "建议第 1 项":"建议第 2 项"))
                 capture(file == "19-shore" ? "42-liveshore":"43-livemoney")

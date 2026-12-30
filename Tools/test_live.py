@@ -34,6 +34,12 @@ class Live(unittest.TestCase):
         self.assertIn("partial-live",(root/"Tools/live.sh").read_text())
         self.assertIn("partial-live",(root/".github/workflows/live.yml").read_text())
         self.assertNotIn("partial-live",(root/"Tools/handoff.py").read_text())
+    def test_live_deadline_isolated(self):
+        root=Path(__file__).resolve().parents[1]
+        swift=(root/"iOS/App/ProxyTransport.swift").read_text()
+        self.assertIn("config:liveConfiguration()",swift)
+        self.assertIn("config.timeoutIntervalForResource = 8",swift)
+        self.assertIn("config.timeoutIntervalForResource = 25",swift)
     def test_separation(self):
         root=Path(__file__).resolve().parents[1]
         y=(root/".github/workflows/live.yml").read_text()
