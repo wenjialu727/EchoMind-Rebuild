@@ -47,6 +47,17 @@ jobs:
         run: |
           bash Tools/ios.sh release
           python3 Tools/handoff.py artifacts/ios/evidence "$GITHUB_SHA"
+      - name: Preserve verified partial results on failure only
+        if: failure()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: partial-live-${{ github.run_id }}
+          retention-days: 2
+          if-no-files-found: ignore
+          path: |
+            artifacts/ios/partial-live/*.png
+            artifacts/ios/partial-live/partial.json
+            artifacts/ios/partial-live/live.mov
       - name: Save allowlisted simulator evidence
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5

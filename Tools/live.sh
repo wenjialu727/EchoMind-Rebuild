@@ -80,6 +80,14 @@ if [[ "$rc" != 0 ]]; then
       grep -Ex 'candidate-digest|no-recommendation|http-[0-9]{3}|timeout|network|cancelled|storage-or-duplicate|invalid-or-unavailable' "$data/Documents/S61-failure.txt" || true
     fi
   fi
+  # Preserve only a separately marked, validated subset. Never count it as a completed run.
+  if [[ -n "$data" && -f "$data/Documents/S61-c2.json" && ! -e "$data/Library/Application Support/echomind-live.key" ]]; then
+    xcrun xcresulttool export attachments --path "$result" --output-path "$work/captures"
+    xcrun swift Tools/VerifyMovie.swift "$work/live.mov"
+    python3 Tools/verify_live.py "$data/Documents" "$work/captures" "$work" partial "$GITHUB_SHA"
+    mkdir "$out/partial-live"
+    cp "$work/partial.json" "$work/live.mov" "$work"/screens/*.png "$out/partial-live/"
+  fi
   echo "Live acceptance failed. No raw logs, credentials or unverified captures exported."
   exit "$rc"
 fi

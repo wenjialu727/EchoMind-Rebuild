@@ -234,20 +234,37 @@ final class LaunchTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier:"word.open").count,2)
         capture(live ? "44-livecards":"21-senses")
         tab("复习")
+        func waitForFeedback() {
+            let next = app.buttons["review.next"].firstMatch
+            XCTAssertTrue(next.wait(for:\.isHittable,toEqual:true,timeout:40))
+            XCTAssertTrue(next.wait(for:\.isEnabled,toEqual:true,timeout:20))
+        }
+        func choose(_ id:String) {
+            let option = app.buttons[id].firstMatch
+            XCTAssertTrue(option.wait(for:\.isHittable,toEqual:true,timeout:30))
+            XCTAssertTrue(option.wait(for:\.isEnabled,toEqual:true,timeout:20))
+            option.tap()
+            XCTAssertTrue(option.wait(for:\.isSelected,toEqual:true,timeout:30))
+        }
         press("review.start")
-        press("review.option.1")
+        choose("review.option.1")
         capture("22-choice")
         press("review.submit")
-        XCTAssertTrue(app.buttons["review.retry"].waitForExistence(timeout:15))
+        waitForFeedback()
+        let retry = app.buttons["review.retry"].firstMatch
+        if !retry.waitForExistence(timeout:8) { app.swipeUp() }
+        XCTAssertTrue(retry.waitForExistence(timeout:25))
         capture("23-wrong")
         press("review.retry")
-        press("review.option.0")
+        choose("review.option.0")
         press("review.submit")
+        waitForFeedback()
         XCTAssertTrue(app.staticTexts["review.corrected"].waitForExistence(timeout:15))
         capture("24-correction")
         press("review.next")
-        press("review.option.1")
+        choose("review.option.1")
         press("review.submit")
+        waitForFeedback()
         press("review.next")
         let score = app.staticTexts["review.score"]
         XCTAssertTrue(score.waitForExistence(timeout:15))

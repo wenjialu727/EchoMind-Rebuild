@@ -27,6 +27,13 @@ class Live(unittest.TestCase):
         self.assertIn("simctl delete",live)
         self.assertIn("testDeepSeekLive.*started",live)
         self.assertIn("S61-c1.used",live)
+    def test_review_sync_and_partial_evidence(self):
+        root=Path(__file__).resolve().parents[1]
+        ui=(root/"iOS/UITests/LaunchTests.swift").read_text("utf8")
+        self.assertIn("waitForFeedback()",ui)
+        self.assertIn("partial-live",(root/"Tools/live.sh").read_text())
+        self.assertIn("partial-live",(root/".github/workflows/live.yml").read_text())
+        self.assertNotIn("partial-live",(root/"Tools/handoff.py").read_text())
     def test_separation(self):
         root=Path(__file__).resolve().parents[1]
         y=(root/".github/workflows/live.yml").read_text()

@@ -22,6 +22,12 @@ def validate_live(rows):
 
 if __name__=="__main__":
     docs,attachments,target,summary=map(Path,sys.argv[1:5])
+    if str(summary)=="partial":
+        rows=[json.loads((docs/f"S61-c{i}.json").read_text()) for i in (1,2)]
+        validate_live(rows)
+        collect_screens(attachments,target/"screens",SCREENS_LIVE[:4])
+        (target/"partial.json").write_text(json.dumps(dict(complete=False,commit=sys.argv[5],results=rows)))
+        sys.exit(0)
     report=json.loads(summary.read_text())
     if (report["result"],report["passedTests"],report["failedTests"],report["skippedTests"])!=("Passed",1,0,0):
         raise ValueError("live XCTest did not pass")
