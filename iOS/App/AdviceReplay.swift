@@ -73,7 +73,7 @@ struct LiveAcceptance {
         let canonical = try JSONSerialization.data(withJSONObject:choices,options:[.sortedKeys,.withoutEscapingSlashes])
         let digest = SHA256.hash(data:canonical).map { String(format:"%02x",$0) }.joined()
         guard digest == "814ca405642783a744000b1afbeb9c95d3aa3cdb52067d17a647ae352753bb73" else {
-            throw ProxyTransport.Failure.invalid
+            throw Diagnostic.candidateDigest
         }
         let folder = try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,
                                                 appropriateFor:nil,create:true)
@@ -85,7 +85,7 @@ struct LiveAcceptance {
     func record(_ result:Data) throws {
         guard case let .recommend(key,evidence) = snapshot.validate(result,current:snapshot),
               let index = snapshot.candidates.firstIndex(where:{ $0.key == key }) else {
-            throw ProxyTransport.Failure.invalid
+            throw Diagnostic.noRecommendation
         }
         let proof:[String:Any] = [
             "model":DeepSeekClient.model,"status":200,
@@ -99,15 +99,21 @@ struct LiveAcceptance {
         try data.write(to:folder.appendingPathComponent("S61-\(item).json"),options:.withoutOverwriting)
     }
 
+    enum Diagnostic:Error { case candidateDigest, noRecommendation }
     static func logFailure(_ error:Error) {
         let category:String
         switch error {
+        case Diagnostic.candidateDigest: category = "candidate-digest"
+        case Diagnostic.noRecommendation: category = "no-recommendation"
         case ProxyTransport.Failure.rejected(let status,_): category = "http-\(status)"
         case URLError.timedOut: category = "timeout"
         case is URLError: category = "network"
         case is CancellationError: category = "cancelled"
         case is CocoaError: category = "storage-or-duplicate"
         default: category = "invalid-or-unavailable"
+        }
+        if let dir = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask).first {
+            try? Data(category.utf8).write(to:dir.appendingPathComponent("S61-failure.txt"),options:.atomic)
         }
         NSLog("S61-live failure=%@",category)
     }

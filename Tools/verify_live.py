@@ -17,7 +17,7 @@ def validate_live(rows):
             or type(row.get("milliseconds"))!=int or not 0<row["milliseconds"]<=60000
             or not isinstance(text,str) or not text.strip() or text not in sentence
             or "bank" in text.lower()
-            or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z",row.get("requestedUTC","2026-01-01T00:00:00Z"))):
+            or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z",row.get("requestedUTC",""))):
             raise ValueError("invalid live result")
 
 if __name__=="__main__":

@@ -184,6 +184,8 @@ final class ServiceTests: XCTestCase {
         XCTAssertThrowsError(try LiveAcceptance.reserve(nil))
         #endif
         let messages = try XCTUnwrap(wire["messages"] as? [[String:String]])
+        XCTAssertEqual(wire["temperature"] as? Int,0)
+        XCTAssertTrue(messages[0]["content"]?.contains("NEVER include the target") == true)
         let sent = try XCTUnwrap(messages.last?["content"])
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(sent.utf8)) as? [String:Any])
         XCTAssertEqual(Set(fields.keys),["sentence","target","candidates"])
@@ -205,6 +207,7 @@ final class ServiceTests: XCTestCase {
         XCTAssertThrowsError(try parse(good.replacingOccurrences(of:"c1",with:"c2")))
         XCTAssertThrowsError(try parse(good.replacingOccurrences(of:"river",with:"bank")))
         XCTAssertThrowsError(try parse(good.replacingOccurrences(of:"river",with:"invented")))
+        XCTAssertThrowsError(try parse(good.replacingOccurrences(of:"river",with:"bank by the river")))
         XCTAssertThrowsError(try parse(#"{"status":"uncertain","status":"no_match"}"#))
         XCTAssertThrowsError(try parse(#"{"status":"match","candidateId":"c1","evidence":"river","version":1}"#))
         XCTAssertEqual(DeepSeekClient.refusal(403,data:Data()),"denied")

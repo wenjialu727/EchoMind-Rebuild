@@ -55,6 +55,16 @@ xcodebuild test-without-building -project iOS/EchoMind.xcodeproj -scheme EchoMin
 stop_video
 if [[ "$rc" != 0 ]]; then
   grep -Eo 'S61-live failure=[a-z0-9-]+|LaunchTests.swift:[0-9]+: error:|Test Case .*testDeepSeekLive.* (failed|started)' "$work/test.log" || true
+  data=$(xcrun simctl get_app_container "$udid" "$bundle" data) || true
+  if [[ -n "$data" ]]; then
+    for label in c1 c2; do
+      [[ ! -f "$data/Library/Application Support/S61-$label.used" ]] || echo "Reserved $label"
+      [[ ! -f "$data/Documents/S61-$label.json" ]] || echo "Validated receipt $label"
+    done
+    if [[ -f "$data/Documents/S61-failure.txt" ]]; then
+      grep -Ex 'candidate-digest|no-recommendation|http-[0-9]{3}|timeout|network|cancelled|storage-or-duplicate|invalid-or-unavailable' "$data/Documents/S61-failure.txt" || true
+    fi
+  fi
   echo "Live acceptance failed. No raw logs, credentials or unverified captures exported."
   exit "$rc"
 fi
