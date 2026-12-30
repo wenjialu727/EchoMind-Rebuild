@@ -33,6 +33,8 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Rehearse evidence export with offline fixtures
+        run: python3 -m unittest discover -s Tools -p test_live.py
       - name: Build once for live and regression
         run: bash Tools/ios.sh prepare
       - name: Live D114 only on a fresh simulator

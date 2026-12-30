@@ -97,6 +97,7 @@ xcrun xcresulttool get test-results summary --path "$result" > "$work/summary.js
 xcrun xcresulttool export attachments --path "$result" --output-path "$work/captures"
 xcrun swift Tools/VerifyMovie.swift "$work/live.mov"
 python3 Tools/verify_live.py "$data/Documents" "$work/captures" "$work" "$work/summary.json" "$GITHUB_SHA"
+mkdir "$ev/screens"
 cp "$work/live.json" "$work/live.mov" "$ev/"
 cp "$work"/screens/*.png "$ev/screens/"
 (cd "$ev" && find . -type f ! -name SHA256SUMS.txt -print | LC_ALL=C sort | while read -r file; do

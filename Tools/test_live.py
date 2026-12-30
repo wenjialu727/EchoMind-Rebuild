@@ -3,6 +3,55 @@ from pathlib import Path
 from verify_live import validate_live, SCREENS_LIVE
 
 class Live(unittest.TestCase):
+    def test_live_export_precedes_regression(self):
+        import contextlib, hashlib, io, os, subprocess, tempfile
+        from verify_evidence import SCREENS, collect_screens
+        from test_evidence import EvidenceTests
+        from handoff import validate
+        script=Path(__file__).with_name("live.sh").read_text()
+        export=script[script.index('python3 Tools/verify_live.py "$data/Documents" "$work/captures" "$work" "$work/summary.json"'):]
+        export=export.split('(cd "$ev"')[0].replace('python3 ', 'python ' if os.name=='nt' else 'python3 ')
+        bash=Path(os.environ.get('ProgramFiles','C:/Program Files'))/'Git/bin/bash.exe'
+        shell=str(bash) if os.name=='nt' and bash.exists() else 'bash'
+        with tempfile.TemporaryDirectory(dir='.') as folder:
+            base=Path(folder).resolve().relative_to(Path.cwd())
+            work=base/'private-live'
+            ev=base/'evidence'
+            ev.mkdir()
+            (base/'Documents').mkdir()
+            captures=work/'captures'
+            captures.mkdir(parents=True)
+            commit='d'*40
+            for i,row in enumerate(self.records,1):
+                (base/'Documents'/f'S61-c{i}.json').write_text(json.dumps(row))
+            (work/'summary.json').write_text(json.dumps(dict(result='Passed',passedTests=1,failedTests=0,skippedTests=0)))
+            (work/'live.mov').write_bytes(b'fixture')
+            def attach(labels):
+                manifest=[]
+                for label in labels:
+                    name=label+'.png'
+                    (captures/name).write_bytes(b'\x89PNG\r\n\x1a\n'+label.encode())
+                    manifest.append(dict(exportedFileName=name))
+                (captures/'manifest.json').write_text(json.dumps(manifest))
+            attach(SCREENS_LIVE)
+            env=dict(os.environ,work=work.as_posix(),ev=ev.as_posix(),data=base.as_posix(),GITHUB_SHA=commit)
+            subprocess.run([shell,'-euc',export],env=env,check=True)
+            attach(SCREENS)
+            collect_screens(captures,ev/'screens')
+            fixture=EvidenceTests()
+            fixture.setUp()
+            for name,value in [('summary.json',json.dumps(fixture.summary)),('tests.json',json.dumps(fixture.tree)),
+                               ('navigation.mov','fixture'),('revision.txt','commit='+commit),('status.txt','phase=complete\nexit=0')]:
+                (ev/name).write_text(value)
+            files=[p for p in ev.rglob('*') if p.is_file()]
+            self.assertEqual(len(files),52)
+            (ev/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  ./'+p.relative_to(ev).as_posix()+'\n' for p in files))
+            with contextlib.redirect_stdout(io.StringIO()):
+                validate(ev,commit)
+            (ev/'screens'/'45-liveclear.png').unlink()
+            with self.assertRaises(FileNotFoundError):
+                validate(ev,commit)
+
     def setUp(self):
         self.records=[dict(candidateId="c1",evidence="of the river",milliseconds=1240,model="deepseek-flash",status=200,requestedUTC="2026-12-29T10:00:00Z"),
                       dict(candidateId="c2",evidence="deposit cash",milliseconds=1780,model="deepseek-flash",status=200,requestedUTC="2026-12-29T10:00:00Z")]
@@ -46,6 +95,7 @@ class Live(unittest.TestCase):
         self.assertIn("environment: echomind-live",y)
         self.assertEqual(y.count("secrets.DEEPSEEK_API_KEY"),1)
         self.assertNotIn("pull_request",y)
+        self.assertLess(y.index("python3 -m unittest discover -s Tools -p test_live.py"),y.index("bash Tools/ios.sh prepare"))
         self.assertLess(y.index("bash Tools/ios.sh prepare"),y.index("bash Tools/live.sh"))
         self.assertLess(y.index("bash Tools/live.sh"),y.index("bash Tools/ios.sh resume"))
         self.assertIn("phase=prepared",(root/"Tools/live.sh").read_text())
