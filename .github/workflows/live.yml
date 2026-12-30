@@ -7,6 +7,11 @@ name: EchoMind official API acceptance
         type: boolean
         default: false
         required: true
+      host:
+        description: "Standard hosted simulator build"
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
       revision:
         description: "Reviewed full commit SHA, two public D114 live calls only"
         required: true
@@ -21,7 +26,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && inputs.approved == true && github.sha == inputs.revision && github.run_attempt == 1
     environment: echomind-live
     timeout-minutes: 110
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.host == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
     env:
       LAYOUT: regular
     steps:

@@ -18,6 +18,15 @@ class Live(unittest.TestCase):
         for patch in [dict(status=403),dict(evidence="bank"),dict(model="replay"),dict(evidence="imaginary"),
                       dict(candidateId="c2"),dict(milliseconds=-1),dict(header="hidden")]:
             with self.assertRaises(ValueError):validate_live([self.records[0]|patch,self.records[1]])
+    def test_reuse_booted_device(self):
+        root=Path(__file__).resolve().parents[1]
+        live=(root/"Tools/live.sh").read_text()
+        self.assertIn("live-udid",live)
+        self.assertIn("live-udid",(root/"Tools/ios.sh").read_text())
+        self.assertNotIn("simctl create",live)
+        self.assertIn("simctl delete",live)
+        self.assertIn("testDeepSeekLive.*started",live)
+        self.assertIn("S61-c1.used",live)
     def test_separation(self):
         root=Path(__file__).resolve().parents[1]
         y=(root/".github/workflows/live.yml").read_text()

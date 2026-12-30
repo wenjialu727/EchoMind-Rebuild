@@ -107,7 +107,13 @@ args=(-project iOS/EchoMind.xcodeproj -scheme EchoMind -destination "platform=iO
 if [[ "$mode" != resume ]]; then
 phase=compile
 xcodebuild build-for-testing "${args[@]}" -configuration Debug | tee "$out/compile.log"
-if [[ "$mode" == prepare ]]; then phase=prepared; exit 0; fi
+if [[ "$mode" == prepare ]]; then
+  xcrun simctl bootstatus "$udid" -b
+  printf '%s\n' "$udid" > "$out/live-udid"
+  udid="" # Ownership transfers to live.sh on this ephemeral job only.
+  phase=prepared
+  exit 0
+fi
 fi
 phase=test
 for attempt in 1 2; do

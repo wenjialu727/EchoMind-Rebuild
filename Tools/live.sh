@@ -16,7 +16,8 @@ test "$GITHUB_RUN_ATTEMPT" = 1
 test "$(head -1 "$ev/status.txt")" = phase=prepared
 read -r device runtime < "$out/device.txt"
 bundle=app.echomind.course.test
-udid=$(xcrun simctl create EchoMind-Live "$device" "$runtime")
+read -r udid < "$out/live-udid"
+[[ "$udid" =~ ^[0-9A-Fa-f-]{36}$ ]]
 recorder=""
 stop_video(){
   if [[ -n "$recorder" ]]; then
@@ -32,7 +33,6 @@ cleanup(){
   xcrun simctl delete "$udid"
 }
 trap cleanup EXIT
-xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl ui "$udid" appearance light
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 || true
@@ -42,9 +42,10 @@ test -d "$data/Library"
 mkdir -p "$data/Library/Application Support"
 ( set -C; printf '%s' "$key" > "$data/Library/Application Support/echomind-live.key" )
 unset key
+for attempt in 1 2; do
 xcrun simctl io "$udid" recordVideo --codec=h264 "$work/live.mov" > "$work/video.log" 2>&1 &
 recorder=$!
-result="$work/Live.xcresult"
+result="$work/Live-$attempt.xcresult"
 rc=0
 xcodebuild test-without-building -project iOS/EchoMind.xcodeproj -scheme EchoMind \
   -destination "platform=iOS Simulator,id=$udid" -configuration Debug \
@@ -53,7 +54,21 @@ xcodebuild test-without-building -project iOS/EchoMind.xcodeproj -scheme EchoMin
   -only-testing:EchoUITests/LaunchTests/testDeepSeekLive \
   -resultBundlePath "$result" > "$work/test.log" 2>&1 || rc=$?
 stop_video
+if [[ "$rc" == 65 && "$attempt" == 1 ]] && ! grep -Eq 'Test Case .*testDeepSeekLive.*started' "$work/test.log" && grep -Eq 'Failed to initialize for UI testing|AX loaded notification|Early unexpected exit|Failed to establish communication|Timed out waiting for .*Runner' "$work/test.log"; then
+  data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
+  if [[ -f "$data/Library/Application Support/echomind-live.key" && ! -e "$data/Library/Application Support/S61-c1.used" && ! -e "$data/Library/Application Support/S61-c2.used" ]]; then
+    echo "Runner startup fault before key import and before any call. Restarting once."
+    mv "$work/live.mov" "$work/boot-failure.mov"
+    xcrun simctl shutdown "$udid"
+    xcrun simctl boot "$udid"
+    xcrun simctl bootstatus "$udid" -b
+    continue
+  fi
+fi
+break
+done
 if [[ "$rc" != 0 ]]; then
+  grep -Eo 'Failed to initialize for UI testing|AX loaded notification|Early unexpected exit|Failed to establish communication|Timed out waiting|Failed to launch|Unable to boot|Testing failed|failed to install|Failed to install|operation was canceled' "$work/test.log" | sort -u || true
   grep -Eo 'S61-live failure=[a-z0-9-]+|LaunchTests.swift:[0-9]+: error:|Test Case .*testDeepSeekLive.* (failed|started)' "$work/test.log" || true
   data=$(xcrun simctl get_app_container "$udid" "$bundle" data) || true
   if [[ -n "$data" ]]; then
