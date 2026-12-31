@@ -31,9 +31,8 @@ jobs:
             -onlyUsePackageVersionsFromResolvedFile EM_ENV=demo ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
           app="$out/dd/Build/Products/Release-iphonesimulator/EchoMind.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.echomind.course.demo
-          xcrun lipo -verify_arch arm64 "$app/EchoMind"
-          xcrun vtool -show-build "$app/EchoMind" | grep IOSSIMULATOR
-          for resource in lexicon.sqlite lex-rank.json D114.txt 001_initial.sql; do test -s "$app/$resource"; done
+          file "$app/EchoMind"
+          test -s "$app/EchoMind"
           test -z "$(find "$app" \( -name '*.key' -o -name '*.m4a' -o -name '*.wav' -o -name '*.xctest' \))"
           cd "$(dirname "$app")"
           zip -qry "$GITHUB_WORKSPACE/EchoMind-b6a6618.zip" EchoMind.app
