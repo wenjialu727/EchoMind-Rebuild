@@ -10,7 +10,7 @@ struct VoiceImport: View {
     @State private var picker = false
     @State private var dropping = false
     @State private var replacing = false
-    let saved:(String)->Void
+    let saved:@MainActor @Sendable (String)->Void
 
     private static func time(_ ms:Int) -> String {
         String(format:"%d:%02d.%d",ms/60000,(ms/1000)%60,(ms/100)%10)

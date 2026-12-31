@@ -325,7 +325,7 @@ final class VoiceCapture {
         } catch { message = VoiceError.storage.errorDescription }
     }
 
-    func save(_ done:@escaping @MainActor (String)->Void) {
+    func save(_ done:@escaping @MainActor @Sendable (String)->Void) {
         guard isReady,let timeline,let workspace else { return }
         stop()
         persist()

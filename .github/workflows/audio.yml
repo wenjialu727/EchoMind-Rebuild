@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   audio:
-    if: github.event.repository.visibility == 'public' && github.event.created && github.run_attempt == 1
+    if: github.event.repository.visibility == 'public' && github.event.before == 'bc006ee9d36a62b4f5d15bd6bfb9e3b384f8bc14' && github.run_attempt == 1
     runs-on: macos-26
     timeout-minutes: 60
     steps:
