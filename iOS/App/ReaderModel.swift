@@ -4,6 +4,8 @@ import SwiftUI
 @Observable
 final class ReaderModel {
     let player = LocalPlayer()
+    var timeline:VoiceTimeline?
+    var loadingSound = false
     var playing = false
     var duration = 0
     @ObservationIgnored var soundTick: Task<Void,Never>?
@@ -61,7 +63,7 @@ final class ReaderModel {
             let value = try await db.access { try $0.openBook(id) }
             book = value
             anchor = value.anchor
-            loadSound()
+            await loadSound()
             index = ReadingIndex(text:value.doc.body,material:value.doc.id,version:value.doc.version)
             percent = ReadingMeter.percent(value.doc.body,anchor:value.anchor) ?? 0
             if !value.preview { await data.refresh() }

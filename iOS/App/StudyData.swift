@@ -68,6 +68,8 @@ struct ReaderDestination: Identifiable {
 @MainActor
 @Observable
 final class StudyData {
+    var creatingVoice = false
+    var pendingVoice:String?
     var libraryRoute = LibraryRoute()
     var reviewing: ReviewRoute?
     var reading: ReaderDestination?
@@ -144,6 +146,8 @@ extension MaterialPreview {
     var listening:Bool { kind == "listening" }
     var symbol:String { listening ? "headphones" : (source == "image" ? "photo" : "book") }
     var sourceTitle:String {
+        if source == "recording" { return "听力 · 录音" }
+        if source == "audio" { return "听力 · 音频文件" }
         if listening { return "听力 · 带原文" }
         switch source {
         case "image": return "阅读 · 图片"
@@ -156,7 +160,11 @@ extension MaterialPreview {
         if state == "new" { return ("未开始",nil) }
         if state == "done" { return ("已完成",nil) }
         if listening {
-            guard let pair = ListeningResource.active, audio_key == pair.key, let duration = ListeningResource.durationMS else { return ("仅原稿",nil) }
+            let duration:Int
+            if let parts = audio_key?.split(separator:":"),parts.count == 3,parts[0] == "voice",
+               String(parts[2]) == id,let ms = Int(parts[1]) { duration = ms }
+            else if let pair = ListeningResource.active,audio_key == pair.key,let ms = ListeningResource.durationMS { duration = ms }
+            else { return ("仅原稿",nil) }
             guard let value = HomePosition.playback(play_ms ?? 0,duration:duration) else { return ("位置不可用",nil) }
             return (value.title,value.fraction)
         }

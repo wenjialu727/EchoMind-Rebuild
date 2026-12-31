@@ -305,6 +305,7 @@ struct ReviewScreen: View {
             }
             if let origin = q.source {
                 if origin.live_id != nil {
+                    VoiceReplay(source:origin)
                     NavigationLink("回看原文") { HistoryPage(source:origin) }
                         .frame(minHeight:44).accessibilityIdentifier("review.original")
                 } else { Text("材料已删除，保留原句快照。") }
@@ -349,6 +350,7 @@ struct ReviewScreen: View {
                     Text("\(origin.title) · 原材料已删除，仅保留原句快照")
                         .font(.footnote).foregroundStyle(Theme.secondary)
                 } else {
+                    VoiceReplay(source:origin)
                     NavigationLink { HistoryPage(source:origin) } label: {
                         Label("回看原文 · \(origin.title) V\(origin.version_no)",systemImage:"book")
                             .frame(minHeight:44)

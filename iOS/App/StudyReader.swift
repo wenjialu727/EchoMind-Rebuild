@@ -11,6 +11,7 @@ private struct BookSurface: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         let model: ReaderModel
         var selected: TextRange?
+        var speaking: TextRange?
         var height: CGFloat = 0
         var font: CGFloat = 0
         init(_ model:ReaderModel) { self.model = model }
@@ -37,7 +38,15 @@ private struct BookSurface: UIViewRepresentable {
     func updateUIView(_ view:ReaderTextView,context:Context) {
         let coordinator = context.coordinator
         view.anchor = book.listening ? 0 : model.anchor
-        view.apply(index:index,saved:book.marks,selected:model.current,size:size)
+        let line = model.current == nil ? model.timeline?.active(model.anchor) : nil
+        view.apply(index:index,saved:book.marks,selected:model.current,size:size,speaking:line)
+        if coordinator.speaking != line || coordinator.font != size {
+            coordinator.speaking = line
+            if let line,!view.isDragging,!view.isDecelerating,!UIAccessibility.isVoiceOverRunning {
+                view.layoutIfNeeded()
+                view.scrollRangeToVisible(NSRange(location:line.start,length:line.length))
+            }
+        }
         if coordinator.selected != model.current || coordinator.height != obstruction || coordinator.font != size {
             coordinator.selected = model.current
             coordinator.height = obstruction

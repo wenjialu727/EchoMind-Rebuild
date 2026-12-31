@@ -1,0 +1,57 @@
+name: EchoMind local audio validation
+"on":
+  push:
+    branches: [feature/local-audio]
+permissions:
+  contents: read
+jobs:
+  audio:
+    if: github.event.repository.visibility == 'public' && github.event.created && github.run_attempt == 1
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Check audio migration and build signed simulator tests
+        run: |
+          set -euo pipefail
+          test -z "$(find iOS/App -name 'A01-v1.*')"
+          python3 -m unittest discover -s Tools -p test_voice.py
+          bash Tools/ios.sh prepare
+      - name: Run native regression suite and audio entry test without API credentials
+        run: |
+          set -euo pipefail
+          out="$PWD/artifacts/ios"
+          id=$(cat "$out/live-udid")
+          scheme=EchoMind
+          app="$out/DerivedData/Build/Products/Debug-iphonesimulator/EchoMind.app"
+          test -s "$app/002_voice.sql"
+          for key in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
+            test -n "$(plutil -extract "$key" raw "$app/Info.plist")"
+          done
+          echo "Personal audio and service credentials excluded"
+          xcodebuild test-without-building -project iOS/EchoMind.xcodeproj -scheme "$scheme" \
+            -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$out/DerivedData" \
+            -configuration Debug -onlyUsePackageVersionsFromResolvedFile EM_ENV=test \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO \
+            -only-testing:EchoTests -only-testing:EchoUITests/VoiceEntryTests -resultBundlePath "$out/Audio.xcresult" | tee "$out/summary.log"
+      - name: Collect only synthetic test screenshots and counts
+        if: always()
+        run: |
+          set -eu
+          out="$PWD/artifacts/ios"
+          mkdir -p proof
+          if test -d "$out/Audio.xcresult"; then
+            xcrun xcresulttool get test-results summary --path "$out/Audio.xcresult" > proof/tests.json
+            xcrun xcresulttool export attachments --path "$out/Audio.xcresult" --output-path "$out/shots"
+            find "$out"/shots* -type f -name '*.png' -exec cp {} proof/ \;
+          fi
+          if test -s "$out/evidence/revision.txt"; then cp "$out/evidence/revision.txt" proof/; fi
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          name: audio-check
+          path: proof/
+          retention-days: 1
+          if-no-files-found: ignore

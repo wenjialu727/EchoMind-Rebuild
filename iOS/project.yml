@@ -37,6 +37,8 @@ targets:
     sources:
       - App
       - ../Core
+      - path: ../Resources/002_voice.sql
+        buildPhase: resources
       - path: ../Resources/001_initial.sql
         buildPhase: resources
       - path: ../Resources/Generated/lexicon.sqlite
@@ -54,6 +56,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(EM_BUNDLE_ROOT).$(EM_ENV)
         INFOPLIST_KEY_CFBundleDisplayName: EchoMind
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: 仅在你开始录音时使用麦克风，制作本机听力材料。
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: 仅在你点选转写时，在本机将英语音频识别为可校对的原文。
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait

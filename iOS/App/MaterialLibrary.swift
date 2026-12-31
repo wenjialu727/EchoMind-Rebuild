@@ -217,7 +217,8 @@ private struct MaterialSheet: View {
         case .erase:
             Text("将删除 \(item.version) 个正文版本和这份材料的学习进度。")
             if item.asset != nil { Text("应用内的原图也会删除，相册不受影响。") }
-            if item.kind == "listening" { Text(ListeningResource.available ? "内置音频仍可体验。" : "体验入口仍保留英文原稿，当前没有可用音频。") }
+            if item.source == "recording" || item.source == "audio" { Text("本机保存的音频及所有原声回听位置也会删除，原文件不受影响。") }
+            else if item.kind == "listening" { Text(ListeningResource.available ? "内置音频仍可体验。" : "体验入口仍保留英文原稿，当前没有可用音频。") }
             Text("保留 \(item.origins.count) 处原句快照、生词卡和复习进度。删除后仅可查看快照。")
             Button("删除材料",role:.destructive) { confirmErase = true }
                 .buttonStyle(.bordered).disabled(stale)

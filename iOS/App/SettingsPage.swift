@@ -18,7 +18,7 @@ struct SettingsPage: View {
                     .listRowBackground(Theme.surface)
                 Section {
                     NavigationLink { DeviceInformation() } label: {
-                        SettingsLabel(title:"本机数据说明",subtitle:"存储、删除与图片权限",icon:"internaldrive")
+                        SettingsLabel(title:"本机数据说明",subtitle:"存储、删除与系统权限",icon:"internaldrive")
                     }.accessibilityIdentifier("settings.device")
                     NavigationLink { LicensesPage() } label: {
                         SettingsLabel(title:"关于与许可",subtitle:"课程版 " + LicensesPage.version,icon:"info.circle")
@@ -69,8 +69,10 @@ private struct DeviceInformation: View {
             Section("删除的影响") {
                 Text("删除材料后保留已收藏的原句和进度。永久删除学习卡会清除该卡明细，当日用量仍保留。")
             }
-            Section("图片与权限") {
-                Text("系统选择器仅提供你选中的单张图片。文字识别在设备上完成，无需照片库全量权限。听力体验不使用麦克风。")
+            Section("图片、录音与权限") {
+                Text("系统选择器仅提供你选中的单张图片。文字识别在设备上完成，无需照片库全量权限。")
+                Text("仅主动录音时启用麦克风。英语转写需要语音识别权限，只在设备上处理。音频和草稿保存在本机，删除个人听力材料后无法回听原声。")
+                Text("点词时仍可单独选择 AI 辨义。该功能可能发送当前句文字，不会发送录音。")
             }
         }.navigationTitle("本机数据说明").navigationBarTitleDisplayMode(.inline)
     }

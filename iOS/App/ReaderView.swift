@@ -25,6 +25,7 @@ private final class WordTap: UITapGestureRecognizer {
 final class ReaderTextView: UITextView {
     private var revision: ReadingIndex?
     private var marks = [SourcePosition: String]()
+    private var spoken: TextRange?
     private var active: TextRange?
     private var fontSize: CGFloat = 0
     var choose: ((TextRange?) -> Void)?
@@ -150,7 +151,7 @@ final class ReaderTextView: UITextView {
         else if pressed == nil && end == nil { choose?(nil) }
     }
 
-    func apply(index: ReadingIndex, saved: [SourcePosition:String], selected: TextRange?, size: CGFloat) {
+    func apply(index: ReadingIndex, saved: [SourcePosition:String], selected: TextRange?, size: CGFloat, speaking: TextRange? = nil) {
         let same = revision?.version == index.version && revision?.material == index.material
         if !same || fontSize != size || marks != saved {
             let paragraph = NSMutableParagraphStyle()
@@ -172,12 +173,22 @@ final class ReaderTextView: UITextView {
             marks = saved
             fontSize = size
             active = nil
+            spoken = nil
             if reflow || !same {
                 baseY = nil
                 contentInset.bottom = 0
                 lastSize = .zero
                 setNeedsLayout()
             } else { setContentOffset(CGPoint(x:0,y:oldY),animated:false) }
+        }
+        if spoken != speaking {
+            if let old = spoken {
+                textStorage.addAttribute(.foregroundColor,value:UIColor(Theme.ink),range:NSRange(location:old.start,length:old.length))
+            }
+            spoken = speaking
+            if let next = speaking,next.slice(in:index.text) != nil {
+                textStorage.addAttribute(.foregroundColor,value:UIColor(Theme.blue),range:NSRange(location:next.start,length:next.length))
+            }
         }
         guard active != selected else { return }
         if let old = active {

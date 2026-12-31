@@ -73,13 +73,25 @@ struct ListeningButton: View {
 }
 
 extension ReaderModel {
-    func loadSound() {
-        guard let book,book.listening else { return }
+    func loadSound() async {
+        guard let book,book.listening,!loadingSound else { return }
+        loadingSound = true
+        defer { loadingSound = false }
         do {
-            guard ListeningResource.active?.matches(key:book.audioKey,body:book.doc.body) == true,
-                  let url = ListeningResource.url
-            else { throw LocalPlayer.Failure.unavailable }
-            try player.open(url)
+            if book.audioKey?.hasPrefix("voice:") == true {
+                let id = book.doc.id, version = book.doc.version
+                let asset = try await StudyDatabase.shared.access { try $0.voice(id,version:version) }
+                guard !Task.isCancelled, asset.timeline.body.utf8.elementsEqual(book.doc.body.utf8)
+                else { throw VoiceError.invalid }
+                try player.open(asset.media)
+                guard player.clock.duration == asset.timeline.duration else { throw VoiceError.invalid }
+                timeline = asset.timeline
+            } else {
+                guard ListeningResource.active?.matches(key:book.audioKey,body:book.doc.body) == true,
+                      let url = ListeningResource.url
+                else { throw LocalPlayer.Failure.unavailable }
+                try player.open(url)
+            }
             duration = player.clock.duration
             guard anchor <= duration else { throw LocalPlayer.Failure.unavailable }
             seek(anchor)
@@ -164,7 +176,7 @@ struct AudioStrip: View {
                 Text("音频暂不可用，仍可阅读和收藏。").font(.subheadline)
                     .accessibilityIdentifier("audio.missing")
                 Spacer()
-                Button("重试") { model.loadSound() }.frame(minHeight:44)
+                Button("重试") { Task { await model.loadSound() } }.disabled(model.loadingSound).frame(minHeight:44)
             }.padding(.horizontal,14).padding(.vertical,4)
                 .background(Theme.listeningSurface,in:RoundedRectangle(cornerRadius:18)).padding(.horizontal,16)
         }

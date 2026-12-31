@@ -38,7 +38,22 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
         token = nil
         clock = PlaybackClock(duration: 0)
         guard url.isFileURL else { throw Failure.unavailable }
-        let next = try AVAudioPlayer(contentsOf: url)
+        try install(AVAudioPlayer(contentsOf:url))
+    }
+
+    func unload() {
+        audio?.stop()
+        audio = nil
+        token = nil
+        clock = PlaybackClock(duration:0)
+    }
+
+    func open(_ bytes:Data) throws {
+        unload()
+        try install(AVAudioPlayer(data:bytes))
+    }
+
+    private func install(_ next:AVAudioPlayer) throws {
         guard next.duration.isFinite, next.duration > 0, next.duration < Double(Int.max / 1000),
               next.prepareToPlay() else { throw Failure.unavailable }
         next.delegate = self

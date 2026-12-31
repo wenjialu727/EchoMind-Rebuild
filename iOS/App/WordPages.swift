@@ -177,6 +177,7 @@ struct WordDetail: View {
             if source.live_id == nil {
                 Text("原材料已删除，保留收藏时的原句。").font(.subheadline).foregroundStyle(Theme.secondary)
             }
+            VoiceReplay(source:source)
             Divider()
             HStack(spacing:14) {
                 if source.live_id != nil {

@@ -31,30 +31,37 @@ struct UserStore: Sendable {
 
         let queue = try DatabaseQueue(path: file.path, configuration: config)
         let name = "001_initial"
+        let voice = "002_voice"
+        guard let next = bundle.url(forResource:voice,withExtension:"sql") else { throw Failure.missingResource }
+        let upgrade = try String(contentsOf:next,encoding:.utf8)
+        // Compare exact pre-upgrade metadata before allowing a migration of existing data.
+        let reference = try DatabaseQueue()
+        try reference.write { try $0.execute(sql:sql) }
+        let original = try reference.read { try Self.schema($0) }
+        try reference.write { try $0.execute(sql:upgrade) }
+        let current = try reference.read { try Self.schema($0) }
         if exists {
             try queue.read { db in
-                guard try db.tableExists("grdb_migrations"),
-                      try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations") == [name]
-                else { throw Failure.incompatible }
-                try Self.validate(db)
+                guard try db.tableExists("grdb_migrations") else { throw Failure.incompatible }
+                let history = try String.fetchAll(db,sql:"SELECT identifier FROM grdb_migrations ORDER BY rowid")
+                guard history == [name] || history == [name,voice] else { throw Failure.incompatible }
+                guard try Self.schema(db) == (history.count == 1 ? original : current) else { throw Failure.invalidSchema }
             }
-        } else {
-            var migrator = DatabaseMigrator()
-            migrator.registerMigration(name) { db in
-                try db.execute(sql: sql)
-                try Self.validate(db)
-                guard try Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil else {
-                    throw Failure.invalidSchema
-                }
-            }
-            try migrator.migrate(queue)
         }
-        // Compare only schema metadata, never scan the user's whole database at launch.
-        let reference = try DatabaseQueue()
-        try reference.write { try $0.execute(sql: sql) }
-        let expected = try reference.read { try Self.schema($0) }
-        let actual = try queue.read { try Self.schema($0) }
-        guard expected == actual else { throw Failure.invalidSchema }
+        var migrator = DatabaseMigrator()
+        migrator.registerMigration(name) { db in
+            try db.execute(sql:sql)
+            try Self.validate(db)
+        }
+        // GRDB suspends FK actions during the rebuild and checks them before committing.
+        migrator.registerMigration(voice, foreignKeyChecks:.deferred) { db in
+            try db.execute(sql:upgrade)
+            guard try Self.schema(db) == current, try Row.fetchOne(db,sql:"PRAGMA foreign_key_check") == nil else {
+                throw Failure.invalidSchema
+            }
+        }
+        try migrator.migrate(queue)
+        guard try queue.read({ try Self.schema($0) }) == current else { throw Failure.invalidSchema }
         self.queue = queue
     }
 

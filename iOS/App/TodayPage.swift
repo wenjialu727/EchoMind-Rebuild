@@ -78,6 +78,7 @@ struct TodayPage: View {
                     columns {
                         shortcut("文本",icon:"textformat",id:"today.import") { flow.start() }
                         shortcut("图片",icon:"photo",id:"today.image") { flow.startImage() }
+                        shortcut("音频",icon:"mic",id:"today.voice") { data.creatingVoice = true }
                     }
                     Button(action:openReview) {
                         HStack {
@@ -105,12 +106,12 @@ struct TodayPage: View {
 
     private func shortcut(_ title:String,icon:String,id:String,action:@escaping () -> Void) -> some View {
         Button(action:action) {
-            HStack(spacing:10) {
+            HStack(spacing:5) {
                 Image(systemName:icon).font(.title3).foregroundStyle(Theme.blue)
                     .frame(width:36,height:36).background(Theme.selection,in:RoundedRectangle(cornerRadius:11))
-                Text(title).font(.headline)
+                Text(title).font(.headline).minimumScaleFactor(0.8).lineLimit(1)
                 Spacer(minLength:0)
-            }.padding(.horizontal,14).frame(maxWidth:.infinity,minHeight:64)
+            }.padding(.horizontal,8).frame(maxWidth:.infinity,minHeight:64)
                 .background(Theme.surface,in:RoundedRectangle(cornerRadius:18))
         }.buttonStyle(.plain).accessibilityIdentifier(id)
     }

@@ -94,10 +94,23 @@ private struct RootTabs: View {
                 }
             }
         }
+        .fullScreenCover(isPresented:$data.creatingVoice,onDismiss:{
+            if let id = data.pendingVoice {
+                data.pendingVoice = nil
+                data.retry()
+                data.reading = ReaderDestination(material:id)
+            }
+        }) {
+            VoiceImport { id in
+                data.pendingVoice = id
+                data.creatingVoice = false
+            }
+        }
         .fullScreenCover(isPresented:$flow.presented) { TextImportPage() }
         .confirmationDialog("新建材料",isPresented:$flow.menu,titleVisibility:.visible) {
             Button("文本输入或粘贴") { flow.start() }
             Button("图片识别") { flow.startImage() }
+            Button("录音或导入音频") { data.creatingVoice = true }
             Button("取消",role:.cancel) {}
         }
         .environment(flow)
