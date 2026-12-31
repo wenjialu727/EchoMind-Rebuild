@@ -1,0 +1,48 @@
+name: EchoMind simulator export
+"on": workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: b6a66182dd89c1a4254b1d478c8894db043dd30b
+          persist-credentials: false
+      - name: Build frozen simulator application
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/export"
+          mkdir "$out"
+          lock=iOS/EchoMind.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          cp "$lock" "$out/lock"
+          curl -fsSL --retry 2 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$out/xcodegen.zip"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $out/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$out/xcodegen.zip" -d "$out"
+          python3 Tools/build_lexicon.py --fetch --cache "$out/sources"
+          "$out/xcodegen/bin/xcodegen" generate --spec iOS/project.yml
+          mkdir -p "$(dirname "$lock")"
+          cp "$out/lock" "$lock"
+          xcodebuild build -project iOS/EchoMind.xcodeproj -scheme EchoMind -configuration Release \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath "$out/dd" \
+            -onlyUsePackageVersionsFromResolvedFile EM_ENV=demo ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
+          app="$out/dd/Build/Products/Release-iphonesimulator/EchoMind.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.echomind.course.demo
+          xcrun lipo -verify_arch arm64 "$app/EchoMind"
+          xcrun vtool -show-build "$app/EchoMind" | grep IOSSIMULATOR
+          for resource in lexicon.sqlite lex-rank.json D114.txt 001_initial.sql; do test -s "$app/$resource"; done
+          test -z "$(find "$app" \( -name '*.key' -o -name '*.m4a' -o -name '*.wav' -o -name '*.xctest' \))"
+          cd "$(dirname "$app")"
+          zip -qry "$GITHUB_WORKSPACE/EchoMind-b6a6618.zip" EchoMind.app
+          cd "$GITHUB_WORKSPACE"
+          unzip -tq EchoMind-b6a6618.zip
+          shasum -a 256 EchoMind-b6a6618.zip
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: EchoMind-simulator
+          retention-days: 1
+          path: EchoMind-b6a6618.zip
+          if-no-files-found: error
