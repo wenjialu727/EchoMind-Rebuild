@@ -1,0 +1,76 @@
+name: EchoMind offline ASR simulator validation
+"on":
+  push:
+    branches: [lab/embedded-asr]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.event.repository.visibility == 'public' && github.event.created && github.run_attempt == 1
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Build standalone audio lab with pinned CPU model
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/export"
+          mkdir "$out"
+          lock=iOS/EchoMind.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          cp "$lock" "$out/lock"
+          curl -fsSL --retry 2 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$out/xcodegen.zip"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $out/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$out/xcodegen.zip" -d "$out"
+          python3 Tools/build_lexicon.py --fetch --cache "$out/sources"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(find iOS/App \( -name '*.wav' -o -name '*.m4a' -o -name '*.mp3' \))"
+          python3 Tools/test_asr_lab.py
+
+          # Only the simulator slice is staged. No user files or cloud credentials.
+          mkdir -p iOS/Vendor
+          fetch() {
+            curl -fLsS --retry 3 --connect-timeout 30 --max-time 240 "$1" -o "$2"
+            echo "$3  $2" | shasum -a 256 -c -
+          }
+          fetch https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-v1.9.2-xcframework.zip \
+            "$out/whisper.zip" af74fed13ea7f2d5ca2a39d9f58ec177713fafd7cab63aef4e27b79f3ceca80b
+          unzip -q "$out/whisper.zip" 'build-apple/whisper.xcframework/ios-arm64_x86_64-simulator/whisper.framework/*' -d "$out"
+          ditto "$out/build-apple/whisper.xcframework/ios-arm64_x86_64-simulator/whisper.framework" iOS/Vendor/whisper.framework
+          fw=iOS/Vendor/whisper.framework
+          xcrun lipo "$fw/whisper" -thin arm64 -output "$out/arm64"
+          cp "$out/arm64" "$fw/whisper"
+          chmod +x "$fw/whisper"
+          codesign --force --sign - "$fw"
+          fetch 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en-q5_1.bin?download=true' \
+            iOS/Vendor/tiny-en.bin c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b
+          fetch https://raw.githubusercontent.com/openai/whisper/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/tests/jfk.flac \
+            "$out/jfk.flac" 63a4b1e4c1dc655ac70961ffbf518acd249df237e5a0152faae9a4a836949715
+          afconvert -f WAVE -d LEI16 "$out/jfk.flac" iOS/Vendor/Speech.wav
+          python3 Tools/stage_asr.py
+          "$out/xcodegen/bin/xcodegen" generate --spec iOS/project.yml
+          mkdir -p "$(dirname "$lock")"
+          cp "$out/lock" "$lock"
+          xcodebuild build -project iOS/EchoMind.xcodeproj -scheme EchoMind -configuration Release \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath "$out/dd" \
+            -onlyUsePackageVersionsFromResolvedFile EM_ENV=asrlab ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
+          app="$out/dd/Build/Products/Release-iphonesimulator/EchoMind.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.echomind.course.asrlab
+          test -s "$app/Frameworks/whisper.framework/whisper"
+          test -s "$app/002_voice.sql"
+          test -s "$app/lexicon.sqlite"
+          test -s "$app/ASR-NOTICES.txt"
+          cmp iOS/Vendor/Speech.wav "$app/Speech.wav"
+          cmp iOS/Vendor/tiny-en.bin "$app/tiny-en.bin"
+          test -z "$(find "$app" \( -name '*.key' -o -name '*.m4a' -o -name '*.mp3' -o -name '*.xctest' \))"
+          otool -L "$app/EchoMind"
+          (cd "$(dirname "$app")" && zip -qry "$GITHUB_WORKSPACE/EchoMind-ASR-Lab.zip" EchoMind.app)
+          unzip -tq EchoMind-ASR-Lab.zip
+          shasum -a 256 EchoMind-ASR-Lab.zip
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: EchoMind-ASR-simulator
+          retention-days: 1
+          path: EchoMind-ASR-Lab.zip
+          if-no-files-found: error

@@ -105,6 +105,22 @@ struct VoiceImport: View {
                 .accessibilityIdentifier("voice.record")
             Button("导入音频文件",systemImage:"folder") { picker = true }
                 .accessibilityIdentifier("voice.file")
+            #if EM_ASR_LAB && targetEnvironment(simulator)
+            Button("导入示例音频（仅验证版）",systemImage:"waveform") {
+                if let file = Bundle.main.url(forResource:"Speech",withExtension:"wav") {
+                    session.importFile(file)
+                }
+            }
+            .accessibilityIdentifier("voice.example")
+            .onAppear {
+                if let file = Bundle.main.url(forResource:"Speech",withExtension:"wav") {
+                    let target = URL.documentsDirectory.appendingPathComponent("Speech.wav")
+                    if !FileManager.default.fileExists(atPath:target.path) {
+                        try? FileManager.default.copyItem(at:file,to:target)
+                    }
+                }
+            }
+            #endif
         } header: { Text("英文短音频") } footer: {
             Text("支持 M4A、WAV、MP3，最长 60 秒，最大 20 MB。只在开始录音时启用麦克风。请选择有权使用的内容。")
         }
@@ -128,7 +144,11 @@ struct VoiceImport: View {
                 else { session.transcribe() }
             }.accessibilityIdentifier("voice.transcribe")
         } footer: {
+            #if EM_ASR_LAB && targetEnvironment(simulator)
+            Text("验证版使用本地 Whisper 英语模型。音频在模拟器内处理，转写后请核对原文和分句。")
+            #else
             Text("仅用设备上的英语语音识别，不上传音频。可以手动填写。试听到句尾时暂停，点“在此分句”。")
+            #endif
         }
 
         Section {

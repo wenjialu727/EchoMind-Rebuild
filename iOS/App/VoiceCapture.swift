@@ -102,6 +102,9 @@ final class VoiceCapture {
     @ObservationIgnored private var clock:Task<Void,Never>?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private let player = LocalPlayer()
+    #if EM_ASR_LAB && targetEnvironment(simulator)
+    @ObservationIgnored private var offlineJob: EmbeddedJob?
+    #endif
 
     func open() {
         guard phase == .starting else { return }
@@ -255,10 +258,39 @@ final class VoiceCapture {
         phase = .recognizing
         let token = UUID()
         generation = token
+        #if EM_ASR_LAB && targetEnvironment(simulator)
+        guard let model = Bundle.main.url(forResource:"tiny-en",withExtension:"bin"),
+              let job = EmbeddedJob() else { cancelSpeech(.notAvailable); return }
+        offlineJob = job
+        let length = duration
+        let digest = draft.digest
+        deadline = Task { [weak self] in
+            try? await Task.sleep(for:.seconds(90))
+            guard !Task.isCancelled,let self,self.generation == token else { return }
+            self.cancelSpeech(.failed)
+        }
+        let work = Task.detached(priority:.userInitiated) {
+            job.decode(model:model,file:url,duration:length)
+        }
+        Task { @MainActor [weak self] in
+            let result = await work.value
+            guard let self,self.phase == .recognizing,self.generation == token,
+                  self.offlineJob === job else { return }
+            guard self.draft.digest == digest,let plan = result else {
+                self.cancelSpeech(.failed)
+                return
+            }
+            self.cancelSpeech()
+            self.draft.lines = plan.lines
+            self.message = "离线识别完成，请逐句试听校对。"
+            self.persist()
+        }
+        #else
         SFSpeechRecognizer.requestAuthorization { @Sendable [weak self] status in
             let allowed = status == .authorized
             Task { @MainActor in self?.beginSpeech(allowed,url:url,id:token) }
         }
+        #endif
     }
 
     private func beginSpeech(_ allowed:Bool,url:URL,id:UUID) {
@@ -294,6 +326,10 @@ final class VoiceCapture {
     func cancelSpeech(_ failure:VoiceError? = nil) {
         guard phase == .recognizing else { return }
         generation = UUID()
+        #if EM_ASR_LAB && targetEnvironment(simulator)
+        offlineJob?.cancel()
+        offlineJob = nil
+        #endif
         deadline?.cancel()
         recognition?.cancel()
         recognition = nil
