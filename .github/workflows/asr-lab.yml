@@ -6,8 +6,8 @@ permissions:
   contents: read
 jobs:
   package:
-    if: github.event.repository.visibility == 'public' && github.event.created && github.run_attempt == 1
-    runs-on: macos-26
+    if: github.event.repository.visibility == 'public' && contains(github.event.head_commit.message, '[asr-export]')
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -54,10 +54,12 @@ jobs:
           cp "$out/lock" "$lock"
           xcodebuild build -project iOS/EchoMind.xcodeproj -scheme EchoMind -configuration Release \
             -destination "generic/platform=iOS Simulator" -derivedDataPath "$out/dd" \
-            -onlyUsePackageVersionsFromResolvedFile EM_ENV=asrlab ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
+            -onlyUsePackageVersionsFromResolvedFile EM_ENV=asrlab ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
           app="$out/dd/Build/Products/Release-iphonesimulator/EchoMind.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.echomind.course.asrlab
           test -s "$app/Frameworks/whisper.framework/whisper"
+          xcrun lipo -verify_arch arm64 "$app/EchoMind"
+          xcrun lipo -verify_arch arm64 "$app/Frameworks/whisper.framework/whisper"
           test -s "$app/002_voice.sql"
           test -s "$app/lexicon.sqlite"
           test -s "$app/ASR-NOTICES.txt"
