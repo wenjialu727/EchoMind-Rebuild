@@ -32,11 +32,20 @@ class LabTests(unittest.TestCase):
                      "whisper_full_get_segment_text","ExtAudioFileRead","use_gpu = false","EMHasSignal"]:
             self.assertIn(word,src)
 
+    def test_lipo_checks_both_inputs_before_the_arch_list(self):
+        # -verify_arch takes a list of architectures through the end of argv.
+        w=read(".github/workflows/asr-lab.yml")
+        checks=[line.strip() for line in w.splitlines() if "-verify_arch" in line]
+        self.assertEqual(checks,[
+            'xcrun lipo "$app/EchoMind" -verify_arch arm64',
+            'xcrun lipo "$app/Frameworks/whisper.framework/whisper" -verify_arch arm64',
+        ])
+
     def test_build_is_isolated(self):
         w=read(".github/workflows/asr-lab.yml")
         for token in ["contains(github.event.head_commit.message, '[asr-export]')","visibility == 'public'",
                       "branches: [lab/embedded-asr]","runs-on: macos-26-intel","EM_ENV=asrlab","shasum -a 256",
-                      "ARCHS=arm64 ONLY_ACTIVE_ARCH=NO","lipo -verify_arch arm64",
+                      "ARCHS=arm64 ONLY_ACTIVE_ARCH=NO","-verify_arch arm64",
                       "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b",
                       "af74fed13ea7f2d5ca2a39d9f58ec177713fafd7cab63aef4e27b79f3ceca80b"]:
             self.assertIn(token,w)

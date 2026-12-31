@@ -58,8 +58,8 @@ jobs:
           app="$out/dd/Build/Products/Release-iphonesimulator/EchoMind.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.echomind.course.asrlab
           test -s "$app/Frameworks/whisper.framework/whisper"
-          xcrun lipo -verify_arch arm64 "$app/EchoMind"
-          xcrun lipo -verify_arch arm64 "$app/Frameworks/whisper.framework/whisper"
+          xcrun lipo "$app/EchoMind" -verify_arch arm64
+          xcrun lipo "$app/Frameworks/whisper.framework/whisper" -verify_arch arm64
           test -s "$app/002_voice.sql"
           test -s "$app/lexicon.sqlite"
           test -s "$app/ASR-NOTICES.txt"
