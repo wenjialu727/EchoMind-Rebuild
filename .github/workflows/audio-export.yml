@@ -1,0 +1,99 @@
+name: EchoMind personal audio simulator export
+"on":
+  push:
+    branches: [package/audio-7bc56d4]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.event.repository.visibility == 'public' && github.event.created && github.run_attempt == 1
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 7bc56d4eb4064c30a4ab720e206464b701547b23
+          persist-credentials: false
+      - name: Build frozen simulator application
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/export"
+          mkdir "$out"
+          lock=iOS/EchoMind.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          cp "$lock" "$out/lock"
+          curl -fsSL --retry 2 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$out/xcodegen.zip"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $out/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$out/xcodegen.zip" -d "$out"
+          python3 Tools/build_lexicon.py --fetch --cache "$out/sources"
+          export_app() {
+            local variant="$1" archive="$GITHUB_WORKSPACE/$2" app
+            "$out/xcodegen/bin/xcodegen" generate --spec iOS/project.yml
+            mkdir -p "$(dirname "$lock")"
+            cp "$out/lock" "$lock"
+            xcodebuild build -project iOS/EchoMind.xcodeproj -scheme EchoMind -configuration Release \
+              -destination "generic/platform=iOS Simulator" -derivedDataPath "$out/dd" \
+              -onlyUsePackageVersionsFromResolvedFile EM_ENV="$variant" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
+            app="$out/dd/Build/Products/Release-iphonesimulator/EchoMind.app"
+            test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "app.echomind.course.$variant"
+            for key in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
+              plutil -extract "$key" raw "$app/Info.plist"
+            done
+            file "$app/EchoMind"
+            test -s "$app/EchoMind"
+            test -s "$app/002_voice.sql"
+            test -s "$app/lexicon.sqlite"
+            test -z "$(find "$app" \( -name '*.key' -o -name '*.m4a' -o -name '*.mp3' -o -name '*.xctest' \))"
+            if [[ "$variant" = audiodemo ]]; then
+              test -z "$(find "$app" -name '*.wav')"
+            else
+              cmp iOS/App/Speech.wav "$app/Speech.wav"
+            fi
+            (cd "$(dirname "$app")" && zip -qry "$archive" EchoMind.app)
+            unzip -tq "$archive"
+            shasum -a 256 "$archive"
+          }
+          export_app audiodemo EchoMind-Audio-7bc56d4.zip
+
+          # Appetize cannot provide WAV files through Photos. Only the lab seeds a public speech file.
+          # 1961 US inaugural address, excerpt from the OpenAI Whisper test suite (MIT).
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/openai/whisper/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/tests/jfk.flac -o "$out/jfk.flac"
+          echo "63a4b1e4c1dc655ac70961ffbf518acd249df237e5a0152faae9a4a836949715  $out/jfk.flac" | shasum -a 256 -c -
+          afconvert -f WAVE -d LEI16 "$out/jfk.flac" iOS/App/Speech.wav
+          python3 - <<'PY'
+          from pathlib import Path
+          def patch(file, before, after):
+              p = Path(file)
+              s = p.read_text()
+              assert s.count(before) == 1
+              p.write_text(s.replace(before, after))
+          patch('iOS/project.yml', '    sources:\n      - App\n', '''    info:
+                path: AudioLabInfo.plist
+                properties:
+                  UIFileSharingEnabled: true
+                  LSSupportsOpeningDocumentsInPlace: true
+              sources:
+                - App
+          ''')
+          patch('iOS/App/VoiceImport.swift', '.accessibilityIdentifier("voice.file")', '''.accessibilityIdentifier("voice.file")
+                          .onAppear {
+                              if let sample = Bundle.main.url(forResource:"Speech",withExtension:"wav") {
+                                  let output = URL.documentsDirectory.appendingPathComponent("Speech.wav")
+                                  if !FileManager.default.fileExists(atPath:output.path) {
+                                      try? FileManager.default.copyItem(at:sample,to:output)
+                                  }
+                              }
+                          }
+                      Button("导入示例音频（仅验证版）",systemImage:"waveform") {
+                          if let sample = Bundle.main.url(forResource:"Speech",withExtension:"wav") {
+                              session.importFile(sample)
+                          }
+                      }''')
+          PY
+          export_app audiolab EchoMind-Audio-Lab-7bc56d4.zip
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          name: EchoMind-audio-simulator
+          retention-days: 1
+          path: EchoMind-Audio-*.zip
+          if-no-files-found: error
